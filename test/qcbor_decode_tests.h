@@ -138,6 +138,15 @@ int32_t NotWellFormedTests(void);
 
 
 /*
+ Tests that not-well-formed CBOR is reported when it is skipped over
+ by map searching, as done by QCBORDecode_GetXxxInMapN(),
+ QCBORDecode_GetItemsInMap(), QCBORDecode_ExitMap() and
+ QCBORDecode_ExitArray().
+ */
+int32_t NotWellFormedSiblingTest(void);
+
+
+/*
  Tests a number of failure cases on bad CBOR to get the right error code
  */
 int32_t DecodeFailureTests(void);

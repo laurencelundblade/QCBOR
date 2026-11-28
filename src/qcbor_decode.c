@@ -3401,7 +3401,8 @@ QCBORDecode_Private_MapSearch(QCBORDecodeContext *pMe,
     * detection.
     *
     * This will exit with failure if it encounters an unrecoverable
-    * error, but continue on for recoverable errors.
+    * error or a not-well-formed error, but continue on for other
+    * recoverable errors.
     *
     * If a recoverable error occurs on a matched item, then that error
     * code is returned.
@@ -3422,6 +3423,14 @@ QCBORDecode_Private_MapSearch(QCBORDecodeContext *pMe,
       uResult = QCBORDecode_Private_GetNextTagContent(pMe, &Item);
       if(QCBORDecode_IsUnrecoverableError(uResult)) {
          /* The map/array can't be decoded when unrecoverable errors occur */
+         uReturn = uResult;
+         goto Done;
+      }
+      if(QCBORDecode_IsNotWellFormedError(uResult)) {
+         /* Some not-well-formed errors, such as QCBOR_ERR_BAD_TYPE_7,
+          * are classed as recoverable because traversal can continue
+          * past them, but RFC 8949 says to reject them. (In
+          * QCBOR v2 they are classed as unrecoverable). */
          uReturn = uResult;
          goto Done;
       }
