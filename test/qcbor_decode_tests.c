@@ -2591,6 +2591,266 @@ int32_t NotWellFormedTests(void)
 }
 
 
+/* {1: true, 2: 0xf8 0x00}. 0xf8 0x00 is simple value 0 encoded in two
+ * bytes, which is not well-formed (QCBOR_ERR_BAD_TYPE_7). */
+static const uint8_t spNWFSiblingAfter[] = {
+   0xa2, 0x01, 0xf5, 0x02, 0xf8, 0x00
+};
+
+/* {1: 0xf8 0x00, 2: true} */
+static const uint8_t spNWFSiblingBefore[] = {
+   0xa2, 0x01, 0xf8, 0x00, 0x02, 0xf5
+};
+
+/* {1: true, 2: 0xfc}. 0xfc uses reserved additional info 28
+ * (QCBOR_ERR_UNSUPPORTED). */
+static const uint8_t spNWFSiblingReserved[] = {
+   0xa2, 0x01, 0xf5, 0x02, 0xfc
+};
+
+/* {1: true, 2: 0x3f}. 0x3f is an indefinite-length negative integer
+ * (QCBOR_ERR_BAD_INT). */
+static const uint8_t spNWFSiblingBadInt[] = {
+   0xa2, 0x01, 0xf5, 0x02, 0x3f
+};
+
+/* [true, null, 0xfc] */
+static const uint8_t spNWFArrayElement[] = {
+   0x83, 0xf5, 0xf6, 0xfc
+};
+
+/* {1: true, 2: -18446744073709551616}. Well-formed, but the second
+ * value gives the recoverable error QCBOR_ERR_INT_OVERFLOW, which
+ * must still be ignored when it isn't on the item sought. */
+static const uint8_t spWFRecoverableSibling[] = {
+   0xa2, 0x01, 0xf5, 0x02,
+   0x3b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+};
+
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_ARRAYS
+/* {_ 1: true, 2: 0xf8 0x00} */
+static const uint8_t spNWFSiblingIndefMap[] = {
+   0xbf, 0x01, 0xf5, 0x02, 0xf8, 0x00, 0xff
+};
+
+/* << [_ true, false, 0xfc] >>, byte-string wrapped */
+static const uint8_t spNWFWrappedIndefArray[] = {
+   0x45, 0x9f, 0xf5, 0xf4, 0xfc, 0xff
+};
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_ARRAYS */
+
+
+/* Callback for NotWellFormedSiblingTest() that counts calls */
+static QCBORError
+NotWellFormedSiblingCB(void *pCallbackCtx, const QCBORItem *pItem)
+{
+   (void)pItem;
+   (*(int *)pCallbackCtx)++;
+   return QCBOR_SUCCESS;
+}
+
+
+/* Decode one of the inputs from NotWellFormedSiblingTest() with a
+ * memory pool set up so indefinite-length strings can be decoded. */
+static void
+NotWellFormedSiblingInit(QCBORDecodeContext *pDCtx,
+                         UsefulBufC          Input,
+                         UsefulBuf           Pool)
+{
+   QCBORDecode_Init(pDCtx, Input, QCBOR_DECODE_MODE_NORMAL);
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
+   QCBORDecode_SetMemPool(pDCtx, Pool, 0);
+#else
+   (void)Pool;
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS */
+}
+
+
+/*
+ * Not-well-formed items that are skipped over by map searching, which
+ * is used by the GetXxxInMapN() family, QCBORDecode_GetItemsInMap()
+ * and to find the end of a map or array in QCBORDecode_ExitMap() and
+ * QCBORDecode_ExitArray(), must be reported. Some not-well-formed
+ * errors (QCBOR_ERR_BAD_TYPE_7, QCBOR_ERR_UNSUPPORTED and
+ * QCBOR_ERR_BAD_INT) are recoverable, and previously these were
+ * ignored when not on the item being sought.
+ */
+int32_t NotWellFormedSiblingTest(void)
+{
+   QCBORDecodeContext DCtx;
+   bool               bBool;
+   uint8_t            uSimple;
+   QCBORItem          SearchItems[2];
+   int                nCallbackCount;
+   UsefulBuf_MAKE_STACK_UB(Pool, 100);
+
+   /* --- Not-well-formed sibling after the item sought --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNWFSiblingAfter), Pool);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   QCBORDecode_GetBoolInMapN(&DCtx, 1, &bBool);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_BAD_TYPE_7) {
+      return 1;
+   }
+   QCBORDecode_ExitMap(&DCtx);
+   if(QCBORDecode_Finish(&DCtx) != QCBOR_ERR_BAD_TYPE_7) {
+      return 2;
+   }
+
+   /* --- Not-well-formed sibling before the item sought --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNWFSiblingBefore), Pool);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   QCBORDecode_GetBoolInMapN(&DCtx, 2, &bBool);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_BAD_TYPE_7) {
+      return 3;
+   }
+
+   /* --- Items fetched in order; the bad one is found at exit --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNWFSiblingReserved), Pool);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   QCBORDecode_GetBool(&DCtx, &bBool);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_SUCCESS || bBool != true) {
+      return 4;
+   }
+   QCBORDecode_ExitMap(&DCtx);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_UNSUPPORTED) {
+      return 5;
+   }
+   if(QCBORDecode_Finish(&DCtx) != QCBOR_ERR_UNSUPPORTED) {
+      return 6;
+   }
+
+   /* --- QCBOR_ERR_BAD_INT on a sibling --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNWFSiblingBadInt), Pool);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   QCBORDecode_GetSimpleInMapN(&DCtx, 1, &uSimple);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_BAD_INT) {
+      return 7;
+   }
+
+   /* --- Not-well-formed array element found by ExitArray --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNWFArrayElement), Pool);
+   QCBORDecode_EnterArray(&DCtx, NULL);
+   QCBORDecode_GetBool(&DCtx, &bBool);
+   QCBORDecode_GetSimple(&DCtx, &uSimple);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_SUCCESS || bBool != true || uSimple != 22) {
+      return 8;
+   }
+   QCBORDecode_ExitArray(&DCtx);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_UNSUPPORTED) {
+      return 9;
+   }
+
+   /* --- Callback must not be called on the not-well-formed item --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNWFSiblingAfter), Pool);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   memset(SearchItems, 0, sizeof(SearchItems));
+   SearchItems[0].uLabelType  = QCBOR_TYPE_INT64;
+   SearchItems[0].label.int64 = 1;
+   SearchItems[0].uDataType   = QCBOR_TYPE_ANY;
+   SearchItems[1].uLabelType  = QCBOR_TYPE_NONE;
+   nCallbackCount = 0;
+   QCBORDecode_GetItemsInMapWithCallback(&DCtx,
+                                         SearchItems,
+                                         &nCallbackCount,
+                                         NotWellFormedSiblingCB);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_BAD_TYPE_7) {
+      return 10;
+   }
+   if(nCallbackCount != 0) {
+      return 11;
+   }
+
+   /* --- Well-formed recoverable errors on siblings are still ignored --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spWFRecoverableSibling), Pool);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   QCBORDecode_GetBoolInMapN(&DCtx, 1, &bBool);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_SUCCESS || bBool != true) {
+      return 12;
+   }
+   QCBORDecode_ExitMap(&DCtx);
+   if(QCBORDecode_Finish(&DCtx) != QCBOR_SUCCESS) {
+      return 13;
+   }
+
+#ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_ARRAYS
+   /* --- Indefinite-length map --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNWFSiblingIndefMap), Pool);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   QCBORDecode_GetBoolInMapN(&DCtx, 1, &bBool);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_BAD_TYPE_7) {
+      return 14;
+   }
+
+   /* --- Indefinite-length array in byte-string wrapped CBOR. The
+    * leftover break would otherwise be skipped by
+    * QCBORDecode_ExitBstrWrapped(). --- */
+   NotWellFormedSiblingInit(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNWFWrappedIndefArray), Pool);
+   QCBORDecode_EnterBstrWrapped(&DCtx, QCBOR_TAG_REQUIREMENT_NOT_A_TAG, NULL);
+   QCBORDecode_EnterArray(&DCtx, NULL);
+   QCBORDecode_GetBool(&DCtx, &bBool);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_SUCCESS || bBool != true) {
+      return 15;
+   }
+   QCBORDecode_ExitArray(&DCtx);
+   QCBORDecode_ExitBstrWrapped(&DCtx);
+   if(QCBORDecode_Finish(&DCtx) != QCBOR_ERR_UNSUPPORTED) {
+      return 16;
+   }
+#endif /* ! QCBOR_DISABLE_INDEFINITE_LENGTH_ARRAYS */
+
+   /* --- Every not-well-formed test vector as an unsought sibling --- */
+   /* A very comprehensive test created by Claude Opus */
+   const uint16_t nArraySize = C_ARRAY_COUNT(paNotWellFormedCBOR,
+                                             struct someBinaryBytes);
+   for(uint16_t nIterate = 0; nIterate < nArraySize; nIterate++) {
+      const struct someBinaryBytes *pBytes = &paNotWellFormedCBOR[nIterate];
+      static const uint8_t uMapPrefix[]    = {0xa2, 0x01, 0xf5, 0x02}; /* {1: true, 2: */
+      static const uint8_t uArrayPrefix[]  = {0x82, 0xf5};             /* [true, */
+      uint8_t              uMapBuf[32];
+      uint8_t              uArrayBuf[32];
+
+      if(pBytes->n > sizeof(uMapBuf) - sizeof(uMapPrefix)) {
+         return 99;
+      }
+      memcpy(uMapBuf, uMapPrefix, sizeof(uMapPrefix));
+      memcpy(uMapBuf + sizeof(uMapPrefix), pBytes->p, pBytes->n);
+      const UsefulBufC MapInput = {uMapBuf, sizeof(uMapPrefix) + pBytes->n};
+      memcpy(uArrayBuf, uArrayPrefix, sizeof(uArrayPrefix));
+      memcpy(uArrayBuf + sizeof(uArrayPrefix), pBytes->p, pBytes->n);
+      const UsefulBufC ArrayInput = {uArrayBuf, sizeof(uArrayPrefix) + pBytes->n};
+
+      /* Fetch by label, then exit */
+      NotWellFormedSiblingInit(&DCtx, MapInput, Pool);
+      QCBORDecode_EnterMap(&DCtx, NULL);
+      QCBORDecode_GetBoolInMapN(&DCtx, 1, &bBool);
+      QCBORDecode_ExitMap(&DCtx);
+      if(QCBORDecode_Finish(&DCtx) == QCBOR_SUCCESS) {
+         return (int32_t)(1000 + nIterate * 10 + 1);
+      }
+
+      /* Fetch in order, then exit */
+      NotWellFormedSiblingInit(&DCtx, MapInput, Pool);
+      QCBORDecode_EnterMap(&DCtx, NULL);
+      QCBORDecode_GetBool(&DCtx, &bBool);
+      QCBORDecode_ExitMap(&DCtx);
+      if(QCBORDecode_Finish(&DCtx) == QCBOR_SUCCESS) {
+         return (int32_t)(1000 + nIterate * 10 + 2);
+      }
+
+      /* Array element */
+      NotWellFormedSiblingInit(&DCtx, ArrayInput, Pool);
+      QCBORDecode_EnterArray(&DCtx, NULL);
+      QCBORDecode_GetBool(&DCtx, &bBool);
+      QCBORDecode_ExitArray(&DCtx);
+      if(QCBORDecode_Finish(&DCtx) == QCBOR_SUCCESS) {
+         return (int32_t)(1000 + nIterate * 10 + 3);
+      }
+   }
+
+   return 0;
+}
+
+
 struct DecodeFailTestInput {
    const char     *szDescription; /* Description of the test */
    QCBORDecodeMode DecoderMode;   /* The QCBOR Decoder Mode for test */

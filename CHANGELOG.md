@@ -5,6 +5,13 @@ All notable changes to QCBOR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Map searching by label now errors out on all not-well-formed CBOR. It used
+  to silently skip such that could be skipped and are associated with the
+  error codes QCBOR_ERR_BAD_TYPE_7, QCBOR_ERR_UNSUPPORTED and QCBOR_ERR_BAD_INT.
+
 ## [1.7.0] 2026-11-21
 
 ### Added
