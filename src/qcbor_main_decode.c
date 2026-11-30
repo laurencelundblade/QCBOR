@@ -758,14 +758,14 @@ QCBORDecode_Private_HalfConformance(const double d, const QCBORDecodeMode uConfi
     * need special checker for half-precision because whole
     * numbers always convert perfectly from half to double.
     *
-    * This catches half-precision with NaN payload too.
-    *
-    * The only thing allowed here is a double/half-precision that
-    * can't be converted to anything but a double.
+    * Whole numbers, including -0.0, are rejected because they must
+    * be encoded as integers. NaN, infinity and values that aren't
+    * whole numbers are allowed. A half-precision value is never
+    * large enough to be a 65-bit negative integer.
     */
    if(uConfigFlags & QCBOR_DECODE_MODE_ONLY_REDUCED_FLOATS) {
       ToInt = IEEE754_DoubleToInt(d);
-      if(ToInt.type != QCBOR_TYPE_DOUBLE) {
+      if(ToInt.type == IEEE754_ToInt_IS_INT || ToInt.type == IEEE754_ToInt_IS_UINT) {
          return QCBOR_ERR_FLOAT_NOT_REDUCED;
       }
    }
@@ -2631,7 +2631,7 @@ void QCBORDecode_RestoreCursor(QCBORDecodeContext           *pMe,
 /* ===========================================================================
    MemPool -- BUILT-IN SIMPLE STRING ALLOCATOR
 
-   This implements a simple sting allocator for indefinite-length
+   This implements a simple string allocator for indefinite-length
    strings that can be enabled by calling QCBORDecode_SetMemPool(). It
    implements the function type QCBORStringAllocate and allows easy
    use of it.
@@ -2655,18 +2655,17 @@ void QCBORDecode_RestoreCursor(QCBORDecodeContext           *pMe,
    ========================================================================== */
 
 
-static int
+static void
 MemPool_Unpack(const void *pMem, uint32_t *puPoolSize, uint32_t *puFreeOffset)
 {
-   // Use of UsefulInputBuf is overkill, but it is convenient.
+   /* Use of UsefulInputBuf is overkill, but convenient */
    UsefulInputBuf UIB;
 
-   // Just assume the size here. It was checked during SetUp so
-   // the assumption is safe.
+   /* Assumption of fixed size is safe because it was checked in SetMemPool */
    UsefulInputBuf_Init(&UIB, (UsefulBufC){pMem,QCBOR_DECODE_MIN_MEM_POOL_SIZE});
    *puPoolSize     = UsefulInputBuf_GetUint32(&UIB);
    *puFreeOffset   = UsefulInputBuf_GetUint32(&UIB);
-   return UsefulInputBuf_GetError(&UIB);
+   /* UsefulInputBuf can't fail because of hard coded size */
 }
 
 
@@ -2707,9 +2706,7 @@ MemPool_Function(void *pPool, void *pMem, size_t uNewSize)
    }
    const uint32_t uNewSize32 = (uint32_t)uNewSize;
 
-   if(MemPool_Unpack(pPool, &uPoolSize, &uFreeOffset)) {
-      goto Done;
-   }
+   MemPool_Unpack(pPool, &uPoolSize, &uFreeOffset);
 
    if(uNewSize) {
       if(pMem) {
