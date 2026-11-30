@@ -3187,6 +3187,35 @@ static const struct DecodeFailTestInput Failures[] = {
    },
 #endif /* QCBOR_DISABLE_INDEFINITE_LENGTH_ARRAYS */
 
+   /* Map labels must be integers or strings. These well-formed label
+    * types are rejected by the default case of the label type switch
+    * in QCBORDecode_Private_GetNextMapEntry(). */
+   { "Map with a true label",
+      QCBOR_DECODE_MODE_NORMAL,
+      {"\xa1\xf5\x00", 3},
+      QCBOR_ERR_MAP_LABEL_TYPE
+   },
+   { "Map with a null label",
+      QCBOR_DECODE_MODE_NORMAL,
+      {"\xa1\xf6\x00", 3},
+      QCBOR_ERR_MAP_LABEL_TYPE
+   },
+   { "Map with an unassigned simple value label",
+      QCBOR_DECODE_MODE_NORMAL,
+      {"\xa1\xe0\x00", 3},
+      QCBOR_ERR_MAP_LABEL_TYPE
+   },
+   { "Map with a 65-bit negative integer label",
+      QCBOR_DECODE_MODE_NORMAL,
+      {"\xa1\x3b\xff\xff\xff\xff\xff\xff\xff\xff\x00", 11},
+      QCBOR_ERR_MAP_LABEL_TYPE
+   },
+   { "Map with a double-precision float label",
+      QCBOR_DECODE_MODE_NORMAL,
+      {"\xa1\xfb\x3f\xf0\x00\x00\x00\x00\x00\x00\x00", 11},
+      FLOAT_ERR_CODE_NO_FLOAT(QCBOR_ERR_MAP_LABEL_TYPE)
+   },
+
 
 #ifndef QCBOR_DISABLE_TAGS
    /* In addition to not-well-formed, some invalid CBOR */
@@ -6268,6 +6297,36 @@ int32_t MemPoolTest(void)
    if(!UsefulBuf_IsNULL(Allocated3)) {
       return -8;
    }
+
+#if SIZE_MAX > UINT32_MAX
+   /* The pool handles sizes only up to UINT32_MAX. Larger requests
+    * must fail for both allocation and reallocation and must not
+    * change the pool. 2^32 is used because it truncates to 0 as a
+    * uint32_t. Only possible where size_t is wider than 32 bits.
+    */
+   QCBORDecode_SetMemPool(&DC, Pool, 0);
+   pAlloc    = DC.StringAllocator.pfAllocator;
+   pAllocCtx = DC.StringAllocator.pAllocateCxt;
+
+   Allocated = (*pAlloc)(pAllocCtx, NULL, (size_t)UINT32_MAX + 1);
+   if(!UsefulBuf_IsNULL(Allocated)) {
+      return -10;
+   }
+   // The failed request left the pool empty, so all of it is available
+   Allocated = (*pAlloc)(pAllocCtx, NULL, uAvailPool);
+   if(UsefulBuf_IsNULL(Allocated) || Allocated.len != uAvailPool) {
+      return -11;
+   }
+   Allocated2 = (*pAlloc)(pAllocCtx, Allocated.ptr, (size_t)UINT32_MAX + 1);
+   if(!UsefulBuf_IsNULL(Allocated2)) {
+      return -12;
+   }
+   /* The failed reallocation didn't change the existing one */
+   Allocated2 = (*pAlloc)(pAllocCtx, NULL, 1);
+   if(!UsefulBuf_IsNULL(Allocated2)) {
+      return -13;
+   }
+#endif /* SIZE_MAX > UINT32_MAX */
 
    return 0;
 }
@@ -9417,6 +9476,38 @@ int32_t EnterMapTest(void)
    }
    if(Item1.uDataType != QCBOR_TYPE_ARRAY || Item1.uNextNestLevel != 1) {
       return 3002;
+   }
+
+   /* When QCBORDecode_VGetNext() fails, QCBORDecode_VGetNextConsume()
+    * must return without consuming, so the error isn't overwritten
+    * with the success of consuming a QCBOR_TYPE_NONE item. Here the
+    * first item is not well-formed (reserved additional info 28). */
+   QCBORDecode_Init(&DCtx, (UsefulBufC){"\x1c", 1}, 0);
+   QCBORDecode_VGetNextConsume(&DCtx, &Item1);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_UNSUPPORTED) {
+      return 3003;
+   }
+   if(Item1.uDataType != QCBOR_TYPE_NONE || Item1.uLabelType != QCBOR_TYPE_NONE) {
+      return 3004;
+   }
+
+   /* Same when the error is already set before the call. The error
+    * must stay and nothing must be consumed. */
+   QCBORDecode_Init(&DCtx, (UsefulBufC){"\x82\x00\x00", 3}, 0);
+   QCBORDecode_SetError(&DCtx, QCBOR_ERR_FIRST_USER_DEFINED);
+   QCBORDecode_VGetNextConsume(&DCtx, &Item1);
+   if(QCBORDecode_GetAndResetError(&DCtx) != QCBOR_ERR_FIRST_USER_DEFINED) {
+      return 3005;
+   }
+   if(Item1.uDataType != QCBOR_TYPE_NONE || Item1.uLabelType != QCBOR_TYPE_NONE) {
+      return 3006;
+   }
+   QCBORDecode_VGetNextConsume(&DCtx, &Item1);
+   if(Item1.uDataType != QCBOR_TYPE_ARRAY || Item1.val.uCount != 2) {
+      return 3007;
+   }
+   if(QCBORDecode_Finish(&DCtx) != QCBOR_SUCCESS) {
+      return 3008;
    }
 
    /* GetItemsInMap search for nothing on an item that isn't a map */
@@ -12635,6 +12726,8 @@ int32_t BoolTest(void)
     #define HALF_NAN_PAYLOAD   QCBOR_ERR_NAN_PAYLOAD
     #define NOT_SHORTEST_FLOAT QCBOR_ERR_NOT_SHORTEST_FLOAT
     #define NAN_PAYLOAD        QCBOR_ERR_NAN_PAYLOAD
+    #define HALF_FLOAT_OK      QCBOR_SUCCESS
+    #define DCBOR_FLOAT_OK     QCBOR_SUCCESS
 
   #else /* ! QCBOR_DISABLE_PREFERRED_FLOAT */
     #define DCBOR_FLOAT_ERR    QCBOR_ERR_CANT_CHECK_CONFORMANCE
@@ -12642,6 +12735,8 @@ int32_t BoolTest(void)
     #define HALF_NAN_PAYLOAD   QCBOR_ERR_PREFERRED_FLOAT_DISABLED
     #define NOT_SHORTEST_FLOAT QCBOR_ERR_CANT_CHECK_CONFORMANCE
     #define NAN_PAYLOAD        QCBOR_ERR_CANT_CHECK_CONFORMANCE
+    #define HALF_FLOAT_OK      QCBOR_ERR_PREFERRED_FLOAT_DISABLED
+    #define DCBOR_FLOAT_OK     QCBOR_ERR_CANT_CHECK_CONFORMANCE
 
   #endif /* ! QCBOR_DISABLE_PREFERRED_FLOAT */
 #else /* ! USEFULBUF_DISABLE_ALL_FLOAT */
@@ -12650,6 +12745,8 @@ int32_t BoolTest(void)
   #define HALF_NAN_PAYLOAD   QCBOR_ERR_ALL_FLOAT_DISABLED
   #define NOT_SHORTEST_FLOAT QCBOR_ERR_ALL_FLOAT_DISABLED
   #define NAN_PAYLOAD        QCBOR_ERR_ALL_FLOAT_DISABLED
+  #define HALF_FLOAT_OK      QCBOR_ERR_ALL_FLOAT_DISABLED
+  #define DCBOR_FLOAT_OK     QCBOR_ERR_ALL_FLOAT_DISABLED
 
 #endif /* ! USEFULBUF_DISABLE_ALL_FLOAT */
 
@@ -13032,6 +13129,40 @@ static const UsefulBufC CorrectlySorted[] = {
 };
 
 
+/* Floats that are valid dCBOR because they aren't whole numbers and
+ * are in their shortest form. Each one gets through the reduced-float
+ * check for its precision in QCBOR_DECODE_MODE_DCBOR. */
+struct DCBORValidFloat {
+   const char *szDescription;
+   UsefulBufC  Input;
+   QCBORError  uExpectedErr;  /* Depends on float support in the build */
+   uint64_t    uExpectedBits; /* The double it decodes to, as bits */
+};
+
+static const struct DCBORValidFloat DCBORValidFloats[] = {
+   { "1.5 half",
+      {"\xf9\x3e\x00", 3},
+      HALF_FLOAT_OK, 0x3FF8000000000000
+   },
+   { "-infinity half",
+      {"\xf9\xfc\x00", 3},
+      HALF_FLOAT_OK, 0xFFF0000000000000
+   },
+   { "NaN half",
+      {"\xf9\x7e\x00", 3},
+      HALF_FLOAT_OK, 0x7FF8000000000000
+   },
+   { "1.1 single (not exact as half)",
+      {"\xfa\x3f\x8c\xcc\xcd", 5},
+      DCBOR_FLOAT_OK, 0x3FF19999A0000000
+   },
+   { "1.1 double (not exact as single)",
+      {"\xfb\x3f\xf1\x99\x99\x99\x99\x99\x9a", 9},
+      DCBOR_FLOAT_OK, 0x3FF199999999999A
+   }
+};
+
+
 int32_t 
 DecodeConformanceTests(void)
 {
@@ -13047,6 +13178,23 @@ DecodeConformanceTests(void)
       if(uErr != QCBOR_SUCCESS) {
          return MakeTestResultCode(1, uIndex, uErr);
       }
+   }
+
+   for(uIndex = 0; uIndex < C_ARRAY_COUNT(DCBORValidFloats, struct DCBORValidFloat); uIndex++) {
+      const struct DCBORValidFloat *pF = &DCBORValidFloats[uIndex];
+
+      QCBORDecode_Init(&DCtx, pF->Input, QCBOR_DECODE_MODE_DCBOR);
+      uErr = QCBORDecode_GetNext(&DCtx, &Item);
+      if(uErr != pF->uExpectedErr) {
+         return MakeTestResultCode(2, uIndex, uErr);
+      }
+#ifndef USEFULBUF_DISABLE_ALL_FLOAT
+      if(uErr == QCBOR_SUCCESS &&
+         (Item.uDataType != QCBOR_TYPE_DOUBLE ||
+          UsefulBufUtil_CopyDoubleToUint64(Item.val.dfnum) != pF->uExpectedBits)) {
+         return MakeTestResultCode(3, uIndex, 0);
+      }
+#endif /* ! USEFULBUF_DISABLE_ALL_FLOAT */
    }
 
    /* Make sure EnterMap is handling errors too */

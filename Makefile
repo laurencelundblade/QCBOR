@@ -21,7 +21,10 @@ LIBS=-lm
 # https://github.com/laurencelundblade/qdv.  This script is used
 # before pushes to master (though not yet through an automated build
 # process). See "warn:" below.
-CFLAGS=$(CMD_LINE) -I inc -I test -Os -fPIC
+# Use $(QCBOR_OPT), not $(CMD_LINE), for optimization level
+# (e.g. make QCBOR_OPT=-O2").
+QCBOR_OPT=-Os
+CFLAGS=$(CMD_LINE) -I inc -I test $(QCBOR_OPT) -fPIC
 
 
 QCBOR_OBJ=src/UsefulBuf.o \
@@ -65,9 +68,9 @@ libqcbor.a: $(QCBOR_OBJ)
 warn:
 	make CMD_LINE="$(CMD_LINE) -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wcast-qual"
 
-# run "make coverage" to build for gcov test coverage tool
+# run "make coverage" to build for gcov test coverage tool.
 coverage:
-	make CMD_LINE="$(CMD_LINE) -fprofile-arcs -ftest-coverage" qcborcov
+	make QCBOR_OPT=-O0 CMD_LINE="$(CMD_LINE) -fprofile-arcs -ftest-coverage" qcborcov
 
 
 # The shared library is not made by default because of platform
