@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-MM-DD
 
+### Added
+- Optimization level can be give as an argument with Makefile
 
 ### Fixed
 - Decoding with QCBOR_DECODE_MODE_DCBOR or QCBOR_DECODE_MODE_ONLY_REDUCED_FLOATS

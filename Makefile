@@ -21,9 +21,10 @@ LIBS=-lm
 # https://github.com/laurencelundblade/qdv.  This script is used
 # before pushes to master (though not yet through an automated build
 # process). See "warn:" below.
-# Use $(OPT), not $(CMD_LINE), for optimization level (e.g. make OPT=-O2").
-OPT=-Os
-CFLAGS=$(CMD_LINE) -I inc -I test $(OPT) -fPIC
+# Use $(QCBOR_OPT), not $(CMD_LINE), for optimization level
+# (e.g. make QCBOR_OPT=-O2").
+QCBOR_OPT=-Os
+CFLAGS=$(CMD_LINE) -I inc -I test $(QCBOR_OPT) -fPIC
 
 
 QCBOR_OBJ=src/UsefulBuf.o \
@@ -69,7 +70,7 @@ warn:
 
 # run "make coverage" to build for gcov test coverage tool.
 coverage:
-	make OPT=-O0 CMD_LINE="$(CMD_LINE) -fprofile-arcs -ftest-coverage" qcborcov
+	make QCBOR_OPT=-O0 CMD_LINE="$(CMD_LINE) -fprofile-arcs -ftest-coverage" qcborcov
 
 
 # The shared library is not made by default because of platform

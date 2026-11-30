@@ -6299,10 +6299,11 @@ int32_t MemPoolTest(void)
    }
 
 #if SIZE_MAX > UINT32_MAX
-   // The pool handles sizes only up to UINT32_MAX. Larger requests
-   // must fail for both allocation and reallocation and must not
-   // change the pool. 2^32 is used because it truncates to 0 as a
-   // uint32_t. Only possible where size_t is wider than 32 bits.
+   /* The pool handles sizes only up to UINT32_MAX. Larger requests
+    * must fail for both allocation and reallocation and must not
+    * change the pool. 2^32 is used because it truncates to 0 as a
+    * uint32_t. Only possible where size_t is wider than 32 bits.
+    */
    QCBORDecode_SetMemPool(&DC, Pool, 0);
    pAlloc    = DC.StringAllocator.pfAllocator;
    pAllocCtx = DC.StringAllocator.pAllocateCxt;
@@ -6320,7 +6321,7 @@ int32_t MemPoolTest(void)
    if(!UsefulBuf_IsNULL(Allocated2)) {
       return -12;
    }
-   // The failed reallocation didn't change the existing one
+   /* The failed reallocation didn't change the existing one */
    Allocated2 = (*pAlloc)(pAllocCtx, NULL, 1);
    if(!UsefulBuf_IsNULL(Allocated2)) {
       return -13;
