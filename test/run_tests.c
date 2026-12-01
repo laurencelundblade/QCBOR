@@ -51,6 +51,9 @@ static test_entry s_tests[] = {
 #endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
    TEST_ENTRY(EnterBstrTest),
    TEST_ENTRY(IntegerConvertTest),
+#if !defined(QCBOR_DISABLE_TAGS) && !defined(QCBOR_DISABLE_NON_INTEGER_LABELS)
+   TEST_ENTRY(NumberDecodeInMapTest),
+#endif /* ! QCBOR_DISABLE_TAGS && ! QCBOR_DISABLE_NON_INTEGER_LABELS */
    TEST_ENTRY(EnterMapTest),
    TEST_ENTRY(QCBORHeadTest),
    TEST_ENTRY(EmptyMapsAndArraysTest),

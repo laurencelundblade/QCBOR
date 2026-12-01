@@ -272,6 +272,15 @@ int32_t TagNestingTests(void);
 int32_t EnterMapTest(void);
 
 int32_t IntegerConvertTest(void);
+
+#if !defined(QCBOR_DISABLE_TAGS) && !defined(QCBOR_DISABLE_NON_INTEGER_LABELS)
+/*
+ Calls each ...InMapN() and ...InMapSZ() function in
+ qcbor_number_decode.c once.
+ */
+int32_t NumberDecodeInMapTest(void);
+#endif /* ! QCBOR_DISABLE_TAGS && ! QCBOR_DISABLE_NON_INTEGER_LABELS */
+
 /*
  Tests decoding of CBOR Sequences defined in RFC 8742
  */

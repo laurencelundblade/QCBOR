@@ -10577,6 +10577,140 @@ int32_t IntegerConvertTest(void)
    return 0;
 }
 
+
+#if !defined(QCBOR_DISABLE_TAGS) && !defined(QCBOR_DISABLE_NON_INTEGER_LABELS)
+
+/* Each value is under an integer label and a string label:
+ * {1: 7,           "a": 7,
+ *  2: 2(h'0100'),  "b": 2(h'0100'),
+ *  3: 4([1, 3]),   "c": 4([1, 3]),
+ *  4: 5([1, 3]),   "d": 5([1, 3])}
+ */
+static const uint8_t spNumbersInMap[] = {
+   0xa8,
+   0x01, 0x07,                    0x61, 0x61, 0x07,
+   0x02, 0xc2, 0x42, 0x01, 0x00,  0x61, 0x62, 0xc2, 0x42, 0x01, 0x00,
+   0x03, 0xc4, 0x82, 0x01, 0x03,  0x61, 0x63, 0xc4, 0x82, 0x01, 0x03,
+   0x04, 0xc5, 0x82, 0x01, 0x03,  0x61, 0x64, 0xc5, 0x82, 0x01, 0x03
+};
+
+
+/* Calls all the ...ConvertAllInMapN() and ...ConvertAllInMapSZ()
+ * functions on one value. Returns non-zero if a result isn't
+ * uExpected. */
+static int
+ConvertAllInMap(QCBORDecodeContext *pDCtx,
+                const int64_t       nLabel,
+                const char         *szLabel,
+                const uint64_t      uExpected)
+{
+   const enum QCBORDecodeNumberConvert uTypes = QCBOR_CONVERT_TYPE_XINT64 |
+                                                QCBOR_CONVERT_TYPE_BIG_NUM;
+   int64_t  nInt[2] = {0, 0};
+   uint64_t uInt[2] = {0, 0};
+
+   QCBORDecode_GetInt64ConvertAllInMapN(pDCtx, nLabel, uTypes, &nInt[0]);
+   QCBORDecode_GetInt64ConvertAllInMapSZ(pDCtx, szLabel, uTypes, &nInt[1]);
+   QCBORDecode_GetUInt64ConvertAllInMapN(pDCtx, nLabel, uTypes, &uInt[0]);
+   QCBORDecode_GetUInt64ConvertAllInMapSZ(pDCtx, szLabel, uTypes, &uInt[1]);
+#if !defined(USEFULBUF_DISABLE_ALL_FLOAT) && !defined(QCBOR_DISABLE_FLOAT_HW_USE)
+   double dNum[2] = {0, 0};
+   QCBORDecode_GetDoubleConvertAllInMapN(pDCtx, nLabel, uTypes, &dNum[0]);
+   QCBORDecode_GetDoubleConvertAllInMapSZ(pDCtx, szLabel, uTypes, &dNum[1]);
+   if(dNum[0] != (double)uExpected || dNum[1] != (double)uExpected) {
+      return 1;
+   }
+#endif /* ! USEFULBUF_DISABLE_ALL_FLOAT && ! QCBOR_DISABLE_FLOAT_HW_USE */
+
+   return nInt[0] != (int64_t)uExpected || nInt[1] != (int64_t)uExpected ||
+          uInt[0] != uExpected          || uInt[1] != uExpected;
+}
+
+
+/*
+ * One call to each ...InMapN() and ...InMapSZ() function in
+ * qcbor_number_decode.c. They are thin wrappers around functions
+ * that are tested thoroughly elsewhere, so this is mostly for
+ * coverage. Errors are sticky, so they are checked once after many
+ * calls.
+ */
+int32_t NumberDecodeInMapTest(void)
+{
+   QCBORDecodeContext             DCtx;
+   UsefulBufC                     BigNum[2];
+   bool                           bNeg[2];
+   int                            i;
+   const enum QCBORDecodeTagReq   uTagReq = QCBOR_TAG_REQUIREMENT_TAG;
+   static const uint8_t           spBig[] = {0x01, 0x00};
+   UsefulBuf_MAKE_STACK_UB(       Buf, 16);
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spNumbersInMap), 0);
+   QCBORDecode_CompatibilityV1(&DCtx);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+
+   /* An integer converts in the first, basic step */
+   if(ConvertAllInMap(&DCtx, 1, "a", 7)) {
+      return 1;
+   }
+   /* A big number falls through to the ...ConvertAll() step */
+   if(ConvertAllInMap(&DCtx, 2, "b", 256)) {
+      return 2;
+   }
+
+   /* Both results are the same value, so sharing Buf is OK */
+   QCBORDecode_GetTBigNumberInMapN(&DCtx, 2, uTagReq, Buf, &BigNum[0], &bNeg[0]);
+   QCBORDecode_GetTBigNumberInMapSZ(&DCtx, "b", uTagReq, Buf, &BigNum[1], &bNeg[1]);
+   for(i = 0; i < 2; i++) {
+      if(UsefulBuf_Compare(BigNum[i], UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBig)) || bNeg[i]) {
+         return 3;
+      }
+   }
+
+#ifndef QCBOR_DISABLE_EXP_AND_MANTISSA
+   /* All of these are mantissa 3, exponent 1 */
+   int64_t              nMant[4], nExp[12];
+   UsefulBufC           Mant[8];
+   bool                 bMantNeg[8];
+   static const uint8_t spThree[] = {0x03};
+
+   QCBORDecode_GetTDecimalFractionInMapN(&DCtx, 3, uTagReq, &nMant[0], &nExp[0]);
+   QCBORDecode_GetTDecimalFractionInMapSZ(&DCtx, "c", uTagReq, &nMant[1], &nExp[1]);
+   QCBORDecode_GetTBigFloatInMapN(&DCtx, 4, uTagReq, &nMant[2], &nExp[2]);
+   QCBORDecode_GetTBigFloatInMapSZ(&DCtx, "d", uTagReq, &nMant[3], &nExp[3]);
+   QCBORDecode_GetTDecimalFractionBigMantissaInMapN(&DCtx, 3, uTagReq, Buf, &Mant[0], &bMantNeg[0], &nExp[4]);
+   QCBORDecode_GetTDecimalFractionBigMantissaInMapSZ(&DCtx, "c", uTagReq, Buf, &Mant[1], &bMantNeg[1], &nExp[5]);
+   QCBORDecode_GetTDecimalFractionBigMantissaRawInMapN(&DCtx, 3, uTagReq, Buf, &Mant[2], &bMantNeg[2], &nExp[6]);
+   QCBORDecode_GetTDecimalFractionBigMantissaRawInMapSZ(&DCtx, "c", uTagReq, Buf, &Mant[3], &bMantNeg[3], &nExp[7]);
+   QCBORDecode_GetTBigFloatBigMantissaInMapN(&DCtx, 4, uTagReq, Buf, &Mant[4], &bMantNeg[4], &nExp[8]);
+   QCBORDecode_GetTBigFloatBigMantissaInMapSZ(&DCtx, "d", uTagReq, Buf, &Mant[5], &bMantNeg[5], &nExp[9]);
+   QCBORDecode_GetTBigFloatBigMantissaRawInMapN(&DCtx, 4, uTagReq, Buf, &Mant[6], &bMantNeg[6], &nExp[10]);
+   QCBORDecode_GetTBigFloatBigMantissaRawInMapSZ(&DCtx, "d", uTagReq, Buf, &Mant[7], &bMantNeg[7], &nExp[11]);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_SUCCESS) {
+      return 4;
+   }
+   for(i = 0; i < 12; i++) {
+      if(nExp[i] != 1 || (i < 4 && nMant[i] != 3)) {
+         return 5;
+      }
+      if(i < 8 && (UsefulBuf_Compare(Mant[i], UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spThree)) || bMantNeg[i])) {
+         return 6;
+      }
+   }
+#endif /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+
+   /* A missing label. The first call fails and every call after it
+    * takes its early return on the error already set. */
+   (void)ConvertAllInMap(&DCtx, 99, "z", 0);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_ERR_LABEL_NOT_FOUND) {
+      return 7;
+   }
+
+   return 0;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS && ! QCBOR_DISABLE_NON_INTEGER_LABELS */
+
+
 #ifndef QCBOR_DISABLE_INDEFINITE_LENGTH_STRINGS
 
 int32_t CBORTestIssue134(void)
