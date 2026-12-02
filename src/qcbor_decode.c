@@ -5509,7 +5509,7 @@ QCBOR_Private_ConvertInt64(const QCBORItem *pItem,
          /* https://pubs.opengroup.org/onlinepubs/009695399/functions/llround.html
           * http://www.cplusplus.com/reference/cmath/llround/
           */
-         /* [-2^63, 2^63[ can be represented exactly as float. */
+         /* [-2^63, 2^63) can be represented exactly as float. */
          if(!(pItem->val.fnum >= -0x1p63f && pItem->val.fnum < 0x1p63f)) {
             return QCBOR_ERR_FLOAT_EXCEPTION;
          }
