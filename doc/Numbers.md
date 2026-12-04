@@ -268,13 +268,13 @@ supported. Floating-point dates are still supported.
 ### `#define QCBOR_DISABLE_FLOAT_HW_USE`
 
 The main purpose of this is to remove dependency for easier
-portability when only basic floating-point support is needed. The
+portability when only minimal floating-point support is needed. The
 dependencies removed are:
 
-- Floating-point hardware and instructions
-- `<math.h>` and `<fenv.h>`
+- `<math.h>`
 - The math library (libm, -lm)
-- Compiler-supplied floating-point libraries
+- Operations on double and float other than assignment (arithmetic,
+  comparison, cast, ...)
 
 This does not remove use of the types `double` and `float` from QCBOR,
 but limits use of them to representing values to be encoded and
@@ -286,11 +286,29 @@ that doesn't depend on math libraries. It uses masks and shifts
 instead. Thus, even with this define, half-precision encoding and
 decoding works.
 
-When `QCBOR_DISABLE_FLOAT_HW_USE` is defined:
+While this reduces dependency on floating-point support to a 
+minimum, some environments may still use some floating-point
+instructions (e.g. copy a double to an FPU register) or some "soft"
+floating-point support. See @ref USEFULBUF_DISABLE_ALL_FLOAT
+to eliminate all.
 
-- When decoding, single-precision inputs will not be returned as double
-- Number conversion functions like QCBORDecode_GetUInt64ConvertAll() will not work with floating-point 
-- Decoding of floating-point dates is not possible
+Disabled functionality; these return @ref QCBOR_ERR_HW_FLOAT_DISABLED:
+- Floating-point to integer: QCBORDecode_GetInt64Convert(),
+  QCBORDecode_GetUInt64Convert(), QCBORDecode_GetInt64ConvertAll(),
+  QCBORDecode_GetUInt64ConvertAll() and their InMapN and InMapSZ
+  variants, with @ref QCBOR_CONVERT_TYPE_FLOAT on a floating-point
+  item.
+- Integer to double: QCBORDecode_GetDoubleConvert() and its
+  InMapN and InMapSZ variants, with @ref QCBOR_CONVERT_TYPE_XINT64
+  on an integer, including @ref QCBOR_TYPE_65BIT_NEG_INT.
+- Big numbers, decimal fractions and big floats to double:
+  QCBORDecode_GetDoubleConvertAll() and its InMapN and InMapSZ
+  variants.
+- Epoch dates (tag 1) whose content is floating-point:
+  QCBORDecode_GetTEpochDate() and its InMapN and InMapSZ variants,
+  and QCBORDecode_GetNext() when the epoch-date tag decoder is
+  installed, for example by QCBORDecode_CompatibilityV1() or
+  @ref QCBORDecode_TagDecoderTablev1.
 
 If both `QCBOR_DISABLE_FLOAT_HW_USE` and `QCBOR_DISABLE_PREFERRED_FLOAT`
 are defined:
@@ -298,7 +316,7 @@ are defined:
 - Single-precision and double-precision values can only be encoded/decoded
    as-is (no conversions between them).
 
-No interfaces are disabled or removed with this define.  If input that
+No interfaces are disabled or removed with this define. If input that
 requires floating-point conversion or functions are called that
 request floating-point conversion, an error code like @ref
 QCBOR_ERR_HW_FLOAT_DISABLED will be returned.
