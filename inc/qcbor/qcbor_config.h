@@ -88,6 +88,7 @@
  */
 //#define QCBOR_DISABLE_PREFERRED_FLOAT
 
+
 /**
  * QCBOR_DISABLE_FLOAT_HW_USE eliminates
  * dependency on the math library and <math.h>.

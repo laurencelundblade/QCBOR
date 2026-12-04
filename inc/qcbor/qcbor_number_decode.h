@@ -122,13 +122,13 @@ QCBORDecode_GetInt64InMapSZ(QCBORDecodeContext *pCtx,
  *
  * Please see @ref Decode-Errors-Overview "Decode Errors Overview".
  *
- * If the CBOR data type can never be convered by this function or the
+ * If the CBOR data type can not be convered by this function or the
  * conversion was not selected in @c uConversionTypes
  * @ref QCBOR_ERR_UNEXPECTED_TYPE is set.
  *
- * When converting floating-point values, the integer is rounded to
- * the nearest integer using llround(). By default, floating-point
- * suport is enabled for QCBOR.
+ * When converting floating-point values, the value is rounded to
+ * the nearest integer using llround(). Halfway cases are rounded
+ * away from 0. By default, floating-point suport is enabled for QCBOR.
  *
  * If floating-point HW use is disabled this will set
  * @ref QCBOR_ERR_HW_FLOAT_DISABLED if a single-precision number is

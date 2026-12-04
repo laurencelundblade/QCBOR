@@ -3435,7 +3435,7 @@ static const uint8_t spDateTestInput[] = {
 
    /* 10. Epoch date with largest supported double precision value */
    0xc1, // tag for epoch date
-   0xfb, 0x43, 0xdf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe, // 9223372036854773760 largest supported
+   0xfb, 0x43, 0xdf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // 9223372036854774784 largest supported
 
    /* 11. Epoch date with single-precision NaN */
    0xc1, // tag for epoch date
@@ -3571,7 +3571,7 @@ int32_t DateParseTest(void)
    }
    if(uError == QCBOR_SUCCESS) {
       if(Item.uDataType != QCBOR_TYPE_DATE_EPOCH ||
-         Item.val.epochDate.nSeconds != 9223372036854773760LL
+         Item.val.epochDate.nSeconds != 9223372036854774784LL
 #ifndef QCBOR_DISABLE_FLOAT_HW_USE
          || Item.val.epochDate.fSecondsFraction != 0.0
 #endif /* QCBOR_DISABLE_FLOAT_HW_USE */
@@ -3674,12 +3674,12 @@ static const uint8_t spSpiffyDateTestInput[] = {
 
    0x05,
    0xc1,
-   0xfb, 0xc3, 0xdf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe, // -9223372036854773760 largest negative
+   0xfb, 0xc3, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // -9223372036854775808 (INT64_MIN) largest negative
 
 
    0x07,
    0xc1, // tag for epoch date
-   0xfb, 0x43, 0xdf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe, // 9223372036854773760 largest supported
+   0xfb, 0x43, 0xdf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // 9223372036854774784 largest supported
 
    /* Tagged days-count epoch date */
    0x63, 0x53, 0x44, 0x45,
@@ -3699,7 +3699,7 @@ static const uint8_t spSpiffyDateTestInput[] = {
    // End of map of tagged items
 
    0xc1,
-   0xfb, 0xc3, 0xdf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // -9.2233720368547748E+18, too negative
+   0xfb, 0xc3, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, // -9223372036854777856, next double below INT64_MIN, too negative
 
    0xc1, // tag for epoch date
    0x1b, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, // Too-large integer
@@ -3865,7 +3865,7 @@ int32_t SpiffyDateDecodeTest(void)
       return 102;
    }
    if(uError == QCBOR_SUCCESS) {
-      if(nEpochDate2 != -9223372036854773760LL) {
+      if(nEpochDate2 != INT64_MIN) {
          return 101;
       }
    }
@@ -3894,7 +3894,7 @@ int32_t SpiffyDateDecodeTest(void)
       return 112;
    }
    if(uError == QCBOR_SUCCESS) {
-      if(nEpochDate2 != 9223372036854773760ULL) {
+      if(nEpochDate2 != 9223372036854774784LL) {
          return 111;
       }
    }
@@ -3918,7 +3918,7 @@ int32_t SpiffyDateDecodeTest(void)
       return 3001;
    }
 
-   // Too-negative float, -9.2233720368547748E+18
+   // Too-negative float, -9223372036854777856
    QCBORDecode_GetTEpochDate(&DC, QCBOR_TAG_REQUIREMENT_TAG, &nEpochDateFail);
    uError = QCBORDecode_GetAndResetError(&DC);
    if(uError != FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_DATE_OVERFLOW)) {
@@ -10347,7 +10347,7 @@ static const struct NumberConversion NumberConversions[] = {
       FLOAT_ERR_CODE_NO_PREF_FLOAT_NO_FLOAT_HW(QCBOR_SUCCESS),
       CONVERT_ALL,
       0,
-      FLOAT_ERR_CODE_NO_PREF_FLOAT_NO_FLOAT_HW(QCBOR_ERR_NUMBER_SIGN_CONVERSION),
+      FLOAT_ERR_CODE_NO_PREF_FLOAT_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
       CONVERT_ALL,
       -4.0,
       FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
@@ -10360,7 +10360,7 @@ static const struct NumberConversion NumberConversions[] = {
       FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
       CONVERT_ALL,
       0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW),
+      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
       CONVERT_ALL,
       INFINITY,
       FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
@@ -10373,7 +10373,7 @@ static const struct NumberConversion NumberConversions[] = {
       FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
       CONVERT_ALL,
       0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_NUMBER_SIGN_CONVERSION),
+      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
       CONVERT_ALL,
       -INFINITY,
       FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
@@ -10478,6 +10478,175 @@ static const struct NumberConversion NumberConversions[] = {
       9223372036854775808.0,
       FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
    },
+   {
+         "single precision 2^31, too large for a 32-bit long",
+         {(uint8_t[]){0xfa, 0x4f, 0x00, 0x00, 0x00}, 5},
+      CONVERT_ALL,
+         2147483648LL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+      CONVERT_ALL,
+         2147483648ULL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+      CONVERT_ALL,
+         2147483648.0,
+      FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "single precision -2^31",
+         {(uint8_t[]){0xfa, 0xcf, 0x00, 0x00, 0x00}, 5},
+         CONVERT_ALL,
+         -2147483648LL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         -2147483648.0,
+         FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "single precision largest value < 2^63",
+         {(uint8_t[]){0xfa, 0x5e, 0xff, 0xff, 0xff}, 5},
+         CONVERT_ALL,
+         9223371487098961920LL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         9223371487098961920ULL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         9223371487098961920.0,
+         FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "single precision 2^63, too large for int64_t",
+         {(uint8_t[]){0xfa, 0x5f, 0x00, 0x00, 0x00}, 5},
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         9223372036854775808ULL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         9223372036854775808.0,
+         FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "single precision -2^63, INT64_MIN",
+         {(uint8_t[]){0xfa, 0xdf, 0x00, 0x00, 0x00}, 5},
+         CONVERT_ALL,
+         INT64_MIN,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         -9223372036854775808.0,
+         FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "single precision -2^64, too small for int64_t",
+         {(uint8_t[]){0xfa, 0xdf, 0x80, 0x00, 0x00}, 5},
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         -18446744073709551616.0,
+         FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "single precision 2^64, too large for uint64_t",
+         {(uint8_t[]){0xfa, 0x5f, 0x80, 0x00, 0x00}, 5},
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         18446744073709551616.0,
+         FLOAT_ERR_CODE_NO_PREF_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "double precision -2.5, rounded away from zero",
+         {(uint8_t[]){0xfb, 0xc0, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, 9},
+         CONVERT_ALL,
+         -3,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         -2.5,
+         FLOAT_ERR_CODE_NO_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "double precision largest value < 2^63",
+         {(uint8_t[]){0xfb, 0x43, 0xdf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, 9},
+         CONVERT_ALL,
+         9223372036854774784LL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         9223372036854774784ULL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         9223372036854774784.0,
+         FLOAT_ERR_CODE_NO_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "double precision 2^63, too large for int64_t",
+         {(uint8_t[]){0xfb, 0x43, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, 9},
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         9223372036854775808ULL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         9223372036854775808.0,
+         FLOAT_ERR_CODE_NO_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "double precision -2^63, INT64_MIN",
+         {(uint8_t[]){0xfb, 0xc3, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, 9},
+         CONVERT_ALL,
+         INT64_MIN,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         -9223372036854775808.0,
+         FLOAT_ERR_CODE_NO_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "double precision largest value < 2^64",
+         {(uint8_t[]){0xfb, 0x43, 0xef, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, 9},
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         18446744073709549568ULL,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS),
+         CONVERT_ALL,
+         18446744073709549568.0,
+         FLOAT_ERR_CODE_NO_FLOAT(QCBOR_SUCCESS)
+      },
+      {
+         "double precision 2^64, too large for uint64_t",
+         {(uint8_t[]){0xfb, 0x43, 0xf0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, 9},
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         0,
+         FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_FLOAT_EXCEPTION),
+         CONVERT_ALL,
+         18446744073709551616.0,
+         FLOAT_ERR_CODE_NO_FLOAT(QCBOR_SUCCESS)
+      },
 };
 
 
@@ -10518,9 +10687,6 @@ int32_t IntegerConvertTest(void)
          return (int32_t)(3333+nIndex);
       }
 
-      if(!strcmp("-infinity single precision",pF->szDescription)) {
-         uInt = 00;
-      }
       if(nIndex == 16) {
          uInt = 99; // For break point only
       }

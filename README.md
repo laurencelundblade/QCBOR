@@ -120,7 +120,7 @@ Replaced by RFC 8949.
 ## Dependency
 * C99 or C++11
 * <stdint.h>, <stddef.h>, <stdbool.h> and <string.h>
-* <math.h>, plus <fenv.h> but it can be excluded.
+* <math.h>, but it can be excluded.
 
 ## Documentation
 
