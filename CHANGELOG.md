@@ -14,11 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optimization level can be give as an argument with Makefile
 
 ### Changed
-- Reduced dependency on <math.h> to minimum and removed use of <fenv.h>
-- QCBOR_Private_ConvertUInt64() error codes simpler and aligned with 
-  those ov QCBOR_Private_ConvertInt64()
+- Reduced dependency on <math.h> to the minimum and removed use of <fenv.h>
+- QCBORDecode_GetUInt64Convert() error codes are simpler and aligned with
+  those of QCBORDecode_GetInt64Convert().
 - Range of floating-point tag 0 dates converted adjusted slightly
 - Updated documentation for QCBOR_DISABLE_FLOAT_HW_USE
+- Conversion of 65-bit negative integers to double by
+  QCBORDecode_GetDoubleConvert() rounds more correctly and accurately.
 
 ### Fixed
 - Decoding with QCBOR_DECODE_MODE_DCBOR or QCBOR_DECODE_MODE_ONLY_REDUCED_FLOATS

@@ -21,9 +21,7 @@
 
 #ifndef QCBOR_DISABLE_FLOAT_HW_USE
 
-#include <math.h> /* For isnan(), llround(), llroudf(), round(), roundf(),
-                   * pow(), exp2()
-                   */
+#include <math.h> /* llround(), llroudf(), round(), roundf(), pow(), exp2() */
 
 #endif /* ! QCBOR_DISABLE_FLOAT_HW_USE */
 
