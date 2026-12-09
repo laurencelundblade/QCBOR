@@ -9,7 +9,7 @@
 # Also update the QCBOR version in CMakeLists.txt, qcbor_common.h and CHANGELOG.md
 
 Name: qcbor
-Version: 1.7.0
+Version: 1.7.1
 Release: 1%{?dist}
 Summary: A CBOR encoder/decoder library
 URL: https://github.com/laurencelundblade/QCBOR
