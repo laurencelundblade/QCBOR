@@ -267,40 +267,47 @@ supported. Floating-point dates are still supported.
 
 ### `#define QCBOR_DISABLE_FLOAT_HW_USE`
 
-The main purpose of this is to remove dependency for easier
+The main purpose of this is to remove dependencies, for easier
 portability when only minimal floating-point support is needed. The
 dependencies removed are:
 
-- `<math.h>`
+- `<math.h>` and `<fenv.h>`
 - The math library (libm, -lm)
-- Operations on double and float other than assignment (arithmetic,
-  comparison, cast, ...)
+
+In addition, QCBOR performs no floating-point operations other than
+copying values: no arithmetic, no comparisons and no conversions
+between floating-point and integer types.
 
 This does not remove use of the types `double` and `float` from QCBOR,
 but limits use of them to representing values to be encoded and
-decoded. Basic CBOR floating-point encoding and decoding does not
-require floating-point hardware or libraries.
+decoded.
 
-QCBOR uses its own implementation of half-precision float-pointing
-that doesn't depend on math libraries. It uses masks and shifts
-instead. Thus, even with this define, half-precision encoding and
-decoding works.
+QCBOR uses its own implementation, based on bit shifts and masks, for
+conversion between half, single and double-precision floating-point.
+Preferred serialization of floating-point values therefore still works
+with this defined (unless @ref QCBOR_DISABLE_PREFERRED_FLOAT is also
+defined).
 
-While this reduces dependency on floating-point support to a 
-minimum, some environments may still use some floating-point
-instructions (e.g. copy a double to an FPU register) or some "soft"
-floating-point support. See @ref USEFULBUF_DISABLE_ALL_FLOAT
-to eliminate all.
+This reduces dependency on floating-point support to a minimum, but
+the compiler still needs a way to handle `double` and `float` values.
+Some ABIs pass and return them in FPU registers, which requires an FPU.
+On Arm targets without an FPU, use the soft-float ABI
+(`-mfloat-abi=soft`). Since QCBOR only copies floating-point values,
+no soft-float library routines are needed. Use
+@ref USEFULBUF_DISABLE_ALL_FLOAT to eliminate all floating-point use.
 
-Disabled functionality; these return @ref QCBOR_ERR_HW_FLOAT_DISABLED:
+No functions are removed. The following conversions are disabled and
+set the error @ref QCBOR_ERR_HW_FLOAT_DISABLED:
+
 - Floating-point to integer: QCBORDecode_GetInt64Convert(),
   QCBORDecode_GetUInt64Convert(), QCBORDecode_GetInt64ConvertAll(),
   QCBORDecode_GetUInt64ConvertAll() and their InMapN and InMapSZ
   variants, with @ref QCBOR_CONVERT_TYPE_FLOAT on a floating-point
   item.
-- Integer to double: QCBORDecode_GetDoubleConvert() and its
-  InMapN and InMapSZ variants, with @ref QCBOR_CONVERT_TYPE_XINT64
-  on an integer, including @ref QCBOR_TYPE_65BIT_NEG_INT.
+- Integer to double: QCBORDecode_GetDoubleConvert(),
+  QCBORDecode_GetDoubleConvertAll() and their InMapN and InMapSZ
+  variants, with @ref QCBOR_CONVERT_TYPE_XINT64 on an integer,
+  including @ref QCBOR_TYPE_65BIT_NEG_INT.
 - Big numbers, decimal fractions and big floats to double:
   QCBORDecode_GetDoubleConvertAll() and its InMapN and InMapSZ
   variants.
@@ -310,17 +317,9 @@ Disabled functionality; these return @ref QCBOR_ERR_HW_FLOAT_DISABLED:
   installed, for example by QCBORDecode_CompatibilityV1() or
   @ref QCBORDecode_TagDecoderTablev1.
 
-If both `QCBOR_DISABLE_FLOAT_HW_USE` and `QCBOR_DISABLE_PREFERRED_FLOAT`
-are defined:
-
-- Single-precision and double-precision values can only be encoded/decoded
-   as-is (no conversions between them).
-
-No interfaces are disabled or removed with this define. If input that
-requires floating-point conversion or functions are called that
-request floating-point conversion, an error code like @ref
-QCBOR_ERR_HW_FLOAT_DISABLED will be returned.
-
+Encoding, decoding of floating-point values, conversion of single to
+double, QCBORDecode_GetNumberConvertPrecisely(), and integer epoch
+dates and days are not affected.
 
 #### `#define USEFULBUF_DISABLE_ALL_FLOAT`
 

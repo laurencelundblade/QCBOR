@@ -666,7 +666,10 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pMe,
             pNumber->uDataType = QCBOR_TYPE_DOUBLE;
          } else {
             dNum = IEEE754_UintToDouble(Item.val.uint64 + 1, 1);
-            if(dNum == IEEE754_UINT_TO_DOUBLE_OOB) {
+            /* Compare bits rather than doubles so no floating-point
+             * comparison is needed (QCBOR_DISABLE_FLOAT_HW_USE). */
+            if(UsefulBufUtil_CopyDoubleToUint64(dNum) ==
+               UsefulBufUtil_CopyDoubleToUint64(IEEE754_UINT_TO_DOUBLE_OOB)) {
                *pNumber = Item;
             } else {
                pNumber->val.dfnum = dNum;
