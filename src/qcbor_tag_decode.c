@@ -14,8 +14,6 @@
 #include "qcbor/qcbor_spiffy_decode.h" /* For MapSearch & GetItemInMapNoCheck */
 #include "decode_nesting.h"
 
-#include <math.h> /* For isnan() */
-
 #ifndef QCBOR_DISABLE_TAGS
 
 /* ========================================================================= *
@@ -1186,26 +1184,11 @@ QCBORDecode_DateEpochTagCB(QCBORDecodeContext *pDecodeCtx,
           * This implementation errors out on these large float values
           * since they are beyond the age of the earth.
           *
-          * These constants for the overflow check are computed by the
-          * compiler. They are not computed at run time.
-          *
-          * The factor of 0x7ff is added/subtracted to avoid a
-          * rounding error in the wrong direction when the compiler
-          * computes these constants. There is rounding because a
-          * 64-bit integer has 63 bits of precision where a double
-          * only has 53 bits. Without the 0x7ff factor, the compiler
-          * may round up and produce a double for the bounds check
-          * that is larger than can be stored in a 64-bit integer. The
-          * amount of 0x7ff is picked because it has 11 bits set.
-          *
-          * Without the 0x7ff there is a ~30 minute range of time
-          * values 10 billion years in the past and in the future
-          * where this code could go wrong. Some compilers
-          * generate a warning or error without the 0x7ff. */
-         const double dDateMax = (double)(INT64_MAX - 0x7ff);
-         const double dDateMin = (double)(INT64_MIN + 0x7ff);
-
-         if(isnan(d) || d > dDateMax || d < dDateMin) {
+          * This one test does all the checking. Every comparison with
+          * NaN is false, so NaN fails it, and both infinities are out
+          * of range. -2^63 and 2^63 are exact in double, and every
+          * double in [-2^63, 2^63) converts to int64_t. */
+         if(!(d >= -0x1p63 && d < 0x1p63)) {
             uReturn = QCBOR_ERR_DATE_OVERFLOW;
             goto Done;
          }

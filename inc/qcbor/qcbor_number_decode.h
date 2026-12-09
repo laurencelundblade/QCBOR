@@ -122,14 +122,14 @@ QCBORDecode_GetInt64InMapSZ(QCBORDecodeContext *pCtx,
  *
  * Please see @ref Decode-Errors-Overview "Decode Errors Overview".
  *
- * If the CBOR data type can never be convered by this function or the
+ * If the CBOR data type can not be convered by this function or the
  * conversion was not selected in @c uConversionTypes
  * @ref QCBOR_ERR_UNEXPECTED_TYPE is set.
  *
- * When converting floating-point values, the integer is rounded to
- * the nearest integer using llround(). By default, floating-point
- * suport is enabled for QCBOR.
+ * This uses llround() for conversion of floating-point values. Halfway cases
+ * go away from zero.
  *
+ * By default, floating-point suport is enabled for QCBOR.
  * If floating-point HW use is disabled this will set
  * @ref QCBOR_ERR_HW_FLOAT_DISABLED if a single-precision number is
  * encountered. If half-precision support is disabled, this will set
@@ -257,8 +257,7 @@ QCBORDecode_GetUInt64InMapSZ(QCBORDecodeContext *pCtx,
 
 
 /**
- * @brief Decode next item as an unsigned 64-bit integer with basic
- *        conversions.
+ * @brief Decode next item into a unsigned 64-bit integer with basic conversions.
  *
  * @param[in] pCtx           The decode context.
  * @param[in] uConvertTypes  See @ref QCBORDecodeNumberConvert.
@@ -267,6 +266,9 @@ QCBORDecode_GetUInt64InMapSZ(QCBORDecodeContext *pCtx,
  * This is the same as QCBORDecode_GetInt64Convert(), but returns an
  * unsigned integer and thus sets @ref QCBOR_ERR_NUMBER_SIGN_CONVERSION
  * if the value to be decoded is negatve.
+ *
+ * This uses round() for conversion of floating-point values. Halfway cases
+ * go away from zero.
  *
  * If floating-point HW use is disabled this will set
  * @ref QCBOR_ERR_HW_FLOAT_DISABLED if a single-precision number is
@@ -302,7 +304,7 @@ QCBORDecode_GetUInt64ConvertInMapSZ(QCBORDecodeContext            *pCtx,
 
 
 /**
- * @brief Decode next item into an unsigned 64-bit integer with conversions
+ * @brief Decode next item into an unsigned 64-bit integer with conversions.
  *
  * @param[in] pCtx           The decode context.
  * @param[in] uConvertTypes  See @ref QCBORDecodeNumberConvert.
