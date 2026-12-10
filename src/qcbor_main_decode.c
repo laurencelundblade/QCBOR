@@ -34,7 +34,7 @@
  * ========================================================================= */
 
 #include "qcbor/qcbor_main_decode.h"
-#include "ieee754.h" /* Does not use math.h */
+#include "ieee754.h"
 #include "decode_nesting.h"
 
 #include "qcbor/qcbor_tag_decode.h"

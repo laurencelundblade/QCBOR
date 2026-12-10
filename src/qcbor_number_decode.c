@@ -17,14 +17,11 @@
 #include "qcbor/qcbor_number_decode.h"
 #include "qcbor/qcbor_spiffy_decode.h"
 #include "qcbor/qcbor_tag_decode.h"
-#include "ieee754.h" /* Does not use math.h */
+#include "ieee754.h"
 
 #ifndef QCBOR_DISABLE_FLOAT_HW_USE
 
-#include <math.h> /* For isnan(), llround(), llroudf(), round(), roundf(),
-                   * pow(), exp2()
-                   */
-#include <fenv.h> /* feclearexcept(), fetestexcept() */
+#include <math.h> /* llround(), llroudf(), round(), roundf(), pow(), exp2() */
 
 #endif /* ! QCBOR_DISABLE_FLOAT_HW_USE */
 
@@ -144,6 +141,11 @@ QCBOR_Private_NumberConvertAllowed(const uint8_t uDataType, const uint32_t uConv
  * @retval QCBOR_ERR_UNEXPECTED_TYPE  Of a type that can't be converted
  * @retval QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW  Conversion result is too large
  *                                               or too small.
+ * @retval QCBOR_ERR_FLOAT_EXCEPTION  Trying to convert a floating-point
+ *                                    value that is out of range or
+ *                                    not convertable (e.g., NAN, infinity).
+ * @retval QCBOR_ERR_HW_FLOAT_DISABLED   QCBOR_DISABLE_FLOAT_HW_USE is on.
+ * @retval QCBOR_ERR_ALL_FLOAT_DISABLED  USEFULBUF_DISABLE_ALL_FLOAT is on.
  */
 static QCBORError
 QCBOR_Private_ConvertInt64(const QCBORItem                    *pItem,
@@ -155,31 +157,34 @@ QCBOR_Private_ConvertInt64(const QCBORItem                    *pItem,
    }
 
    switch(pItem->uDataType) {
-      case QCBOR_TYPE_FLOAT:
-      case QCBOR_TYPE_DOUBLE:
 #ifndef QCBOR_DISABLE_FLOAT_HW_USE
-         /* https://pubs.opengroup.org/onlinepubs/009695399/functions/llround.html
-          http://www.cplusplus.com/reference/cmath/llround/
-          */
-         // Not interested in FE_INEXACT
-         feclearexcept(FE_INVALID|FE_OVERFLOW|FE_UNDERFLOW|FE_DIVBYZERO);
-         if(pItem->uDataType == QCBOR_TYPE_DOUBLE) {
-            *pnValue = llround(pItem->val.dfnum);
-         } else {
-            *pnValue = lroundf(pItem->val.fnum);
-         }
-         if(fetestexcept(FE_INVALID|FE_OVERFLOW|FE_UNDERFLOW|FE_DIVBYZERO)) {
-            // llround() shouldn't result in divide by zero, but catch
-            // it here in case it unexpectedly does.  Don't try to
-            // distinguish between the various exceptions because it seems
-            // they vary by CPU, compiler and OS.
+      case QCBOR_TYPE_FLOAT:
+         /* This one test does all the checking. Every comparison with NaN
+          * is false, so NaN fails it, and both infinities are out of
+          * range. -2^63 and 2^63 are exact in float and double, and no
+          * value near them can round across them. */
+         if(!(pItem->val.fnum >= -0x1p63f && pItem->val.fnum < 0x1p63f)) {
             return QCBOR_ERR_FLOAT_EXCEPTION;
          }
 
+         /* https://pubs.opengroup.org/onlinepubs/009695399/functions/llround.html
+          * http://www.cplusplus.com/reference/cmath/llround/ */
+         *pnValue = llroundf(pItem->val.fnum);
+         break;
+
+      case QCBOR_TYPE_DOUBLE:
+         /* See comments above for QCBOR_TYPE_FLOAT */
+         if(!(pItem->val.dfnum >= -0x1p63 && pItem->val.dfnum < 0x1p63)) {
+            return QCBOR_ERR_FLOAT_EXCEPTION;
+         }
+         *pnValue = llround(pItem->val.dfnum);
+         break;
+
 #else /* ! QCBOR_DISABLE_FLOAT_HW_USE */
+      case QCBOR_TYPE_FLOAT:
+      case QCBOR_TYPE_DOUBLE:
          return FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS);
 #endif /* ! QCBOR_DISABLE_FLOAT_HW_USE */
-         break;
 
       case QCBOR_TYPE_INT64:
          *pnValue = pItem->val.int64;
@@ -285,7 +290,7 @@ QCBORDecode_Private_GetInt64ConvertInMapSZ(QCBORDecodeContext *pMe,
 
 
 /**
- * @brief Convert many number types to an uint64_t.
+ * @brief Convert integers and floats to a uint64_t.
  *
  * @param[in] pItem   The item to convert.
  * @param[in] uConvertTypes  See @ref QCBORDecodeNumberConvert.
@@ -293,9 +298,14 @@ QCBORDecode_Private_GetInt64ConvertInMapSZ(QCBORDecodeContext *pMe,
  *
  * @retval QCBOR_ERR_UNEXPECTED_TYPE  Conversion, possible, but not requested
  *                                    in uConvertTypes.
- * @retval QCBOR_ERR_UNEXPECTED_TYPE  Of a type that can't be converted
- * @retval QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW  Conversion result is too large
- *                                               or too small.
+ * @retval QCBOR_ERR_UNEXPECTED_TYPE  Of a type that can't be converted.
+ * @retval QCBOR_ERR_FLOAT_EXCEPTION  Trying to convert a floating-point
+ *                                    value that is out of range or
+ *                                    not convertable (e.g., NAN, infinity).
+ * @retval QCBOR_ERR_NUMBER_SIGN_CONVERSION  Trying to convert a negative
+ *                                           integer.
+ * @retval QCBOR_ERR_HW_FLOAT_DISABLED   QCBOR_DISABLE_FLOAT_HW_USE is on.
+ * @retval QCBOR_ERR_ALL_FLOAT_DISABLED  USEFULBUF_DISABLE_ALL_FLOAT is on.
  */
 static QCBORError
 QCBOR_Private_ConvertUInt64(const QCBORItem                    *pItem,
@@ -307,53 +317,35 @@ QCBOR_Private_ConvertUInt64(const QCBORItem                    *pItem,
    }
 
    switch(pItem->uDataType) {
-      case QCBOR_TYPE_DOUBLE:
-      case QCBOR_TYPE_FLOAT:
+
 #ifndef QCBOR_DISABLE_FLOAT_HW_USE
-         // Can't use llround here because it will not convert values
-         // greater than INT64_MAX and less than UINT64_MAX that
-         // need to be converted so it is more complicated.
-         feclearexcept(FE_INVALID|FE_OVERFLOW|FE_UNDERFLOW|FE_DIVBYZERO);
-         if(pItem->uDataType == QCBOR_TYPE_DOUBLE) {
-            if(isnan(pItem->val.dfnum)) {
-               return QCBOR_ERR_FLOAT_EXCEPTION;
-            } else if(pItem->val.dfnum < 0) {
-               return QCBOR_ERR_NUMBER_SIGN_CONVERSION;
-            } else {
-               double dRounded = round(pItem->val.dfnum);
-               // See discussion in DecodeDateEpoch() for
-               // explanation of - 0x7ff
-               if(dRounded > (double)(UINT64_MAX- 0x7ff)) {
-                  return QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW;
-               }
-               *puValue = (uint64_t)dRounded;
-            }
-         } else {
-            if(isnan(pItem->val.fnum)) {
-               return QCBOR_ERR_FLOAT_EXCEPTION;
-            } else if(pItem->val.fnum < 0) {
-               return QCBOR_ERR_NUMBER_SIGN_CONVERSION;
-            } else {
-               float fRounded = roundf(pItem->val.fnum);
-               // See discussion in DecodeDateEpoch() for
-               // explanation of - 0x7ff
-               if(fRounded > (float)(UINT64_MAX- 0x7ff)) {
-                  return QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW;
-               }
-               *puValue = (uint64_t)fRounded;
-            }
-         }
-         if(fetestexcept(FE_INVALID|FE_OVERFLOW|FE_UNDERFLOW|FE_DIVBYZERO)) {
-            // round() and roundf() shouldn't result in exceptions here, but
-            // catch them to be robust and thorough. Don't try to
-            // distinguish between the various exceptions because it seems
-            // they vary by CPU, compiler and OS.
+      case QCBOR_TYPE_FLOAT: {
+         /* llround() can't be used; it stops at INT64_MAX.
+          * Round first so -0.4 becomes -0.0 and converts to 0. */
+         const float fRounded = roundf(pItem->val.fnum);
+         /* This one test does all the checking. NaN fails every
+          * comparison, -0.0 >= 0 is true, and 2^64 is exact. */
+         if(!(fRounded >= 0 && fRounded < 0x1p64f)) {
             return QCBOR_ERR_FLOAT_EXCEPTION;
          }
-#else /* ! QCBOR_DISABLE_FLOAT_HW_USE */
-         return QCBOR_ERR_HW_FLOAT_DISABLED;
-#endif /* ! QCBOR_DISABLE_FLOAT_HW_USE */
+         *puValue = (uint64_t)fRounded;
          break;
+      }
+
+      case QCBOR_TYPE_DOUBLE: {
+         /* See comments above for QCBOR_TYPE_FLOAT */
+         const double dRounded = round(pItem->val.dfnum);
+         if(!(dRounded >= 0 && dRounded < 0x1p64)) {
+            return QCBOR_ERR_FLOAT_EXCEPTION;
+         }
+         *puValue = (uint64_t)dRounded;
+         break;
+      }
+#else /* ! QCBOR_DISABLE_FLOAT_HW_USE */
+      case QCBOR_TYPE_FLOAT:
+      case QCBOR_TYPE_DOUBLE:
+         return FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS);
+#endif /* ! QCBOR_DISABLE_FLOAT_HW_USE */
 
       case QCBOR_TYPE_INT64:
          if(pItem->val.int64 >= 0) {
@@ -674,7 +666,10 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pMe,
             pNumber->uDataType = QCBOR_TYPE_DOUBLE;
          } else {
             dNum = IEEE754_UintToDouble(Item.val.uint64 + 1, 1);
-            if(dNum == IEEE754_UINT_TO_DOUBLE_OOB) {
+            /* Compare bits rather than doubles so no floating-point
+             * comparison is needed (QCBOR_DISABLE_FLOAT_HW_USE). */
+            if(UsefulBufUtil_CopyDoubleToUint64(dNum) ==
+               UsefulBufUtil_CopyDoubleToUint64(IEEE754_UINT_TO_DOUBLE_OOB)) {
                *pNumber = Item;
             } else {
                pNumber->val.dfnum = dNum;

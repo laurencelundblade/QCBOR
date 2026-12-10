@@ -35,10 +35,6 @@
 #include "qcbor/qcbor_number_encode.h"
 #include "ieee754.h"
 
-#ifndef QCBOR_DISABLE_PREFERRED_FLOAT
-#include <math.h> /* Only for NAN definition */
-#endif /* ! QCBOR_DISABLE_PREFERRED_FLOAT */
-
 
 /**
  * @file qcbor_number_encode.c
@@ -117,7 +113,8 @@ QCBOREncode_Private_AddPreferredPlusDouble(QCBOREncodeContext *pMe, double dNum)
             }
             return;
          case IEEE754_ToInt_NaN:
-            dNum = NAN;
+           /* IEEE754_DoubleToSmaller() below encodes every NaN as
+            * the half-precision quiet NaN. */
             break;
          case IEEE754_ToInt_NO_CONVERSION:
             break;
@@ -176,7 +173,8 @@ QCBOREncode_Private_AddPreferredPlusFloat(QCBOREncodeContext *pMe, float fNum)
             }
             return;
          case IEEE754_ToInt_NaN:
-            fNum = NAN;
+            /* IEEE754_SingleToHalf() below encodes every NaN as
+             * the half-precision quiet NaN. */
             break;
          case IEEE754_ToInt_NO_CONVERSION:
             break;
