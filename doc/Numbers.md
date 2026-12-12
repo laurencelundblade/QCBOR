@@ -146,8 +146,8 @@ range is much larger than the 64-bit integer range, this conversion
 will often result in QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW.
 
 QCBORDecode_GetDoubleConvert() and GetDoubleConvertAll() always
-returns a double.  It can convert the basic integer types to double.
-It will loose precision for integers larger than 52 bits because a
+returns a double. They can convert the basic integer types to double.
+They will loose precision for integers larger than 52 bits because a
 double has only 52 bits of precission whereas a integer can have 64.
 GetDoubleConvertAll() adds conversion for big float and big numbers.
 
@@ -304,10 +304,6 @@ set the error @ref QCBOR_ERR_HW_FLOAT_DISABLED:
   QCBORDecode_GetUInt64ConvertAll() and their InMapN and InMapSZ
   variants, with @ref QCBOR_CONVERT_TYPE_FLOAT on a floating-point
   item.
-- Integer to double: QCBORDecode_GetDoubleConvert(),
-  QCBORDecode_GetDoubleConvertAll() and their InMapN and InMapSZ
-  variants, with @ref QCBOR_CONVERT_TYPE_XINT64 on an integer,
-  including @ref QCBOR_TYPE_65BIT_NEG_INT.
 - Big numbers, decimal fractions and big floats to double:
   QCBORDecode_GetDoubleConvertAll() and its InMapN and InMapSZ
   variants.
@@ -318,8 +314,10 @@ set the error @ref QCBOR_ERR_HW_FLOAT_DISABLED:
   @ref QCBORDecode_TagDecoderTablev1.
 
 Encoding, decoding of floating-point values, conversion of single to
-double, QCBORDecode_GetNumberConvertPrecisely(), and integer epoch
-dates and days are not affected.
+double, conversion of integers to double,
+QCBORDecode_GetNumberConvertPrecisely(), and integer epoch dates and
+days are not affected.
+
 
 #### `#define USEFULBUF_DISABLE_ALL_FLOAT`
 
