@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated documentation for QCBOR_DISABLE_FLOAT_HW_USE
 - Conversion of 65-bit negative integers to double by
   QCBORDecode_GetDoubleConvert() rounds more correctly and accurately.
+- QCBORDecode_GetDoubleConvert() no longer requires an FPU or a soft float
+  library and works even with QCBOR_DISABLE_FLOAT_HW_USE
 
 ### Fixed
 - Decoding with QCBOR_DECODE_MODE_DCBOR or QCBOR_DECODE_MODE_ONLY_REDUCED_FLOATS

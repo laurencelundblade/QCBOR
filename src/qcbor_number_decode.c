@@ -474,6 +474,8 @@ QCBOR_Private_ConvertDouble(const QCBORItem                    *pItem,
                             const enum QCBORDecodeNumberConvert uConvertTypes,
                             double                             *pdValue)
 {
+   uint64_t uDoubleBits;
+
    if(!QCBOR_Private_NumberConvertAllowed(pItem->uDataType, uConvertTypes)) {
       return QCBOR_ERR_UNEXPECTED_TYPE;
    }
@@ -491,33 +493,41 @@ QCBOR_Private_ConvertDouble(const QCBORItem                    *pItem,
          *pdValue = pItem->val.dfnum;
          break;
 
+      /* Integers are converted by IEEE754_UintToDouble() rather than
+       * a cast. It rounds to the nearest double, ties to even, using
+       * only integer operations. The result is the same on every
+       * platform, isn't affected by the floating-point rounding mode
+       * and needs no floating-point hardware or library, so it works
+       * when QCBOR_DISABLE_FLOAT_HW_USE is defined. On CPUs without
+       * an FPU it is also much smaller than the runtime library code
+       * a cast brings in. */
       case QCBOR_TYPE_INT64:
-#ifndef QCBOR_DISABLE_FLOAT_HW_USE
-         // A simple cast seems to do the job with no worry of exceptions.
-         // There will be precision loss for some values.
-         *pdValue = (double)pItem->val.int64;
-#else /* ! QCBOR_DISABLE_FLOAT_HW_USE */
-         return QCBOR_ERR_HW_FLOAT_DISABLED;
-#endif /* ! QCBOR_DISABLE_FLOAT_HW_USE */
+         if(pItem->val.int64 < 0) {
+            /* Negating as uint64_t is correct even for INT64_MIN */
+            uDoubleBits = IEEE754_UintToDouble((uint64_t)0 - (uint64_t)pItem->val.int64, 1, NULL);
+         } else {
+            uDoubleBits = IEEE754_UintToDouble((uint64_t)pItem->val.int64, 0, NULL);
+         }
+         *pdValue = UsefulBufUtil_CopyUint64ToDouble(uDoubleBits);
          break;
 
       case QCBOR_TYPE_UINT64:
-#ifndef QCBOR_DISABLE_FLOAT_HW_USE
-         /* IEEE754_UintToDouble() not used - it fails rather than round */
-         *pdValue = (double)pItem->val.uint64;
-#else /* ! QCBOR_DISABLE_FLOAT_HW_USE */
-         return FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS);
-#endif /* ! QCBOR_DISABLE_FLOAT_HW_USE */
+         uDoubleBits = IEEE754_UintToDouble(pItem->val.uint64, 0, NULL);
+         *pdValue = UsefulBufUtil_CopyUint64ToDouble(uDoubleBits);
          break;
 
       case QCBOR_TYPE_65BIT_NEG_INT:
-#ifndef QCBOR_DISABLE_FLOAT_HW_USE
-         /* IEEE754_UintToDouble() not used - it fails rather than round */
-         *pdValue = -(double)pItem->val.uint64 - 1;
+         /* The value is -1 - uint64, so the magnitude is uint64 + 1.
+          * Adding the 1 as an integer means there is only one
+          * rounding. Only UINT64_MAX overflows; its value, -2^64,
+          * is exact. */
+         if(pItem->val.uint64 == UINT64_MAX) {
+            *pdValue = -18446744073709551616.0;
+         } else {
+            uDoubleBits = IEEE754_UintToDouble(pItem->val.uint64 + 1, 1, NULL);
+            *pdValue = UsefulBufUtil_CopyUint64ToDouble(uDoubleBits);
+         }
          break;
-#else /* ! QCBOR_DISABLE_FLOAT_HW_USE */
-         return FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS);
-#endif /* ! QCBOR_DISABLE_FLOAT_HW_USE */
 
       default:
          return QCBOR_ERR_UNEXPECTED_TYPE;
@@ -620,7 +630,8 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pMe,
 {
    QCBORItem            Item;
    struct IEEE754_ToInt ToInt;
-   double               dNum;
+   uint64_t             uDoubleBits;
+   int                  bIsExact;
 
    QCBORDecode_VGetNext(pMe, &Item);
    if(pMe->uLastError != QCBOR_SUCCESS) {
@@ -657,23 +668,21 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pMe,
          if(Item.val.uint64 == UINT64_MAX) {
             /* The value -18446744073709551616 is encoded as an
              * unsigned 18446744073709551615. It's a whole number that
-             * needs to be returned as a double. It can't be handled
-             * by IEEE754_UintToDouble because 18446744073709551616
+             * needs to be returned as a double. It can't be passed
+             * to IEEE754_UintToDouble() because 18446744073709551616
              * doesn't fit into a uint64_t. You can't get it by adding
              * 1 to 18446744073709551615.
              */
             pNumber->val.dfnum = -18446744073709551616.0;
             pNumber->uDataType = QCBOR_TYPE_DOUBLE;
          } else {
-            dNum = IEEE754_UintToDouble(Item.val.uint64 + 1, 1);
-            /* Compare bits rather than doubles so no floating-point
-             * comparison is needed (QCBOR_DISABLE_FLOAT_HW_USE). */
-            if(UsefulBufUtil_CopyDoubleToUint64(dNum) ==
-               UsefulBufUtil_CopyDoubleToUint64(IEEE754_UINT_TO_DOUBLE_OOB)) {
-               *pNumber = Item;
-            } else {
-               pNumber->val.dfnum = dNum;
+            uDoubleBits = IEEE754_UintToDouble(Item.val.uint64 + 1, 1, &bIsExact);
+            if(bIsExact) {
+               pNumber->val.dfnum = UsefulBufUtil_CopyUint64ToDouble(uDoubleBits);
                pNumber->uDataType = QCBOR_TYPE_DOUBLE;
+            } else {
+               /* Not representable precisely as a double */
+               *pNumber = Item;
             }
          }
          break;

@@ -391,28 +391,28 @@ QCBORDecode_GetDoubleInMapSZ(QCBORDecodeContext *pCtx,
  * @param[in] uConvertTypes  See @ref QCBORDecodeNumberConvert.
  * @param[out] pdValue       The returned floating-point value.
  *
- * This will decode CBOR integer and floating-point numbers, returning
- * them as a double floating-point number. This function supports
-
- * @ref QCBOR_CONVERT_TYPE_XINT64 and @ref QCBOR_CONVERT_TYPE_FLOAT
- * conversions. If the encoded CBOR is not one of the requested types
- * or a type not supported by this function, @ref QCBOR_ERR_UNEXPECTED_TYPE
- * is set.
+ * This decodes CBOR integers and floating-point numbers and returns
+ * them as a double. It supports @ref QCBOR_CONVERT_TYPE_XINT64 and
+ * @ref QCBOR_CONVERT_TYPE_FLOAT. If the item is not one of the
+ * requested types, @ref QCBOR_ERR_UNEXPECTED_TYPE is set.
+ *
+ * Half- and single-precision values convert to double exactly.
+ *
+ * Integers convert to the nearest double. Integers with a magnitude
+ * up to 2^53 convert exactly. Larger integers can need more precision
+ * than a double's 53-bit significand. They are rounded to the nearest
+ * double, with ties going to the even significand (the IEEE 754
+ * default rounding mode). For example, 9007199254740993 (2^53 + 1)
+ * becomes 9007199254740992.0. Every CBOR integer, including 65-bit
+ * negative integers, is within the range of a double, so an integer
+ * never fails to convert because of its value.
+ *
+ * If QCBOR_DISABLE_FLOAT_HW_USE is defined, integers can't be
+ * converted and @ref QCBOR_ERR_HW_FLOAT_DISABLED is set for them.
+ * If QCBOR_DISABLE_PREFERRED_FLOAT is defined, half- and
+ * single-precision values set @ref QCBOR_ERR_PREFERRED_FLOAT_DISABLED.
  *
  * Please see @ref Decode-Errors-Overview "Decode Errors Overview".
- *
- * If floating-point HW use is disabled this will set
- * @ref QCBOR_ERR_HW_FLOAT_DISABLED if a single-precision number is
- * encountered. If preferred serialization support is disabled, this will set
- * @ref QCBOR_ERR_PREFERRED_FLOAT_DISABLED if a half-precision number is
- * encountered.
- *
- * Positive and negative integers can always be converted to
- * floating-point, so this will never error on CBOR major type 0 or 1.
- *
- * Note that a large 64-bit integer can have more precision (64 bits)
- * than even a double floating-point (52 bits) value, so there is loss
- * of precision in some conversions.
  *
  * See also QCBORDecode_GetDouble() and QCBORDecode_GetDoubleConvertAll().
  */

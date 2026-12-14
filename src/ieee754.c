@@ -150,6 +150,32 @@ CopyDoubleToUint64(double d)
 }
 
 
+/**
+ * @brief Assemble sign, significand and exponent into double-precision bits.
+ *
+ * @param[in] nIsNegative              0 if positive, 1 if negative.
+ * @pararm[in] uDoubleSignificand      Bits of the significand.
+ * @param[in] nDoubleUnBiasedExponent  Exponent.
+ *
+ * This returns the bits for a double-precision float, a binary64 as
+ * specified in IEEE754. It uses only integer operations so it is
+ * available in all configurations.
+ */
+static uint64_t
+IEEE754_AssembleDoubleBits(int      nIsNegative,
+                           uint64_t uDoubleSignificand,
+                           int      nDoubleUnBiasedExponent)
+{
+   uint64_t uDoubleBiasedExponent;
+
+   uDoubleBiasedExponent = (uint64_t)(nDoubleUnBiasedExponent + DOUBLE_EXPONENT_BIAS);
+
+   return uDoubleSignificand |
+          (uDoubleBiasedExponent << DOUBLE_EXPONENT_SHIFT) |
+          ((uint64_t)nIsNegative << DOUBLE_SIGN_SHIFT);
+}
+
+
 #ifndef QCBOR_DISABLE_PREFERRED_FLOAT
 
 static inline double
@@ -170,21 +196,17 @@ CopyUint64ToDouble(uint64_t u64)
  * @pararm[in] uDoubleSignificand      Bits of the significand.
  * @param[in] nDoubleUnBiasedExponent  Exponent.
  *
- * This returns the bits for a single-precision float, a binary64
- * as specified in IEEE754.
+ * This returns a double-precision float, a binary64 as specified in
+ * IEEE754.
  */
 static double
 IEEE754_AssembleDouble(int      nIsNegative,
                        uint64_t uDoubleSignificand,
                        int      nDoubleUnBiasedExponent)
 {
-   uint64_t uDoubleBiasedExponent;
-
-   uDoubleBiasedExponent = (uint64_t)(nDoubleUnBiasedExponent + DOUBLE_EXPONENT_BIAS);
-
-   return CopyUint64ToDouble(uDoubleSignificand |
-                             (uDoubleBiasedExponent << DOUBLE_EXPONENT_SHIFT) |
-                             ((uint64_t)nIsNegative << DOUBLE_SIGN_SHIFT));
+   return CopyUint64ToDouble(IEEE754_AssembleDoubleBits(nIsNegative,
+                                                        uDoubleSignificand,
+                                                        nDoubleUnBiasedExponent));
 }
 
 
@@ -908,53 +930,80 @@ IEEE754_SingleToInt(const uint32_t uSingle)
 }
 
 
+#endif /* ! QCBOR_DISABLE_PREFERRED_FLOAT */
+
+
+
+
 /* Public function; see ieee754.h */
-double
-IEEE754_UintToDouble(const uint64_t uInt, const int nIsNegative)
+uint64_t
+IEEE754_UintToDouble(uint64_t uInt, const int nIsNegative, int *pbIsExact)
 {
    int      nDoubleUnbiasedExponent;
    uint64_t uDoubleSignificand;
-   int      nPrecisionBits;
+   uint64_t uRoundedAway;
+
+   /* The number of low bits of a normalized uint64_t that don't fit
+    * in a double's significand: 64 - 53 = 11. */
+   #define ROUNDED_AWAY_BITS (63 - DOUBLE_NUM_SIGNIFICAND_BITS)
+   #define ROUNDED_AWAY_MASK ((1ULL << ROUNDED_AWAY_BITS) - 1)
+   #define ROUNDED_AWAY_HALF (1ULL << (ROUNDED_AWAY_BITS - 1))
+
+   if(pbIsExact != NULL) {
+      *pbIsExact = 1;
+   }
 
    if(uInt == 0) {
-      uDoubleSignificand      = 0;
-      nDoubleUnbiasedExponent = DOUBLE_EXPONENT_ZERO;
+      /* --- ZERO --- */
+      return IEEE754_AssembleDoubleBits(nIsNegative, 0, DOUBLE_EXPONENT_ZERO);
+   }
 
-   } else  {
-      /* Figure out the exponent and normalize the significand. This is
-       * done by shifting out all leading zero bits and counting them. If
-       * none are shifted out, the exponent is 63. */
-      uDoubleSignificand = uInt;
-      nDoubleUnbiasedExponent = 63;
-      while(1) {
-         if(uDoubleSignificand & 0x8000000000000000ULL) {
-            break;
+   /* Figure out the exponent and normalize. This is done by shifting
+    * out all leading zero bits and counting them. If none are shifted
+    * out, the exponent is 63. */
+   nDoubleUnbiasedExponent = 63;
+   while(!(uInt & 0x8000000000000000ULL)) {
+      uInt <<= 1;
+      nDoubleUnbiasedExponent--;
+   }
+
+   /* The top 53 bits, including the leading 1 that IEEE 754 leaves
+    * implied, become the significand. The low 11 bits are rounded
+    * away. They are all zero for any value up to 2^53. */
+   uDoubleSignificand = uInt >> ROUNDED_AWAY_BITS;
+   uRoundedAway       = uInt & ROUNDED_AWAY_MASK;
+
+   if(uRoundedAway != 0) {
+      if(pbIsExact != NULL) {
+         *pbIsExact = 0;
+      }
+      /* Round to nearest. Ties (exactly half) go to the even
+       * significand. This is the IEEE 754 default and what a cast
+       * gives in the default rounding mode. Doing it here makes it
+       * the same on all platforms and needs no floating-point
+       * hardware or library. */
+      if(uRoundedAway > ROUNDED_AWAY_HALF ||
+         (uRoundedAway == ROUNDED_AWAY_HALF && (uDoubleSignificand & 1))) {
+         uDoubleSignificand++;
+         if(uDoubleSignificand == 1ULL << (DOUBLE_NUM_SIGNIFICAND_BITS + 1)) {
+            /* Rounding up carried into a new bit; for example
+             * UINT64_MAX rounds up to 2^64. */
+            uDoubleSignificand >>= 1;
+            nDoubleUnbiasedExponent++;
          }
-         uDoubleSignificand <<= 1;
-         nDoubleUnbiasedExponent--;
-      };
-
-      /* Position significand correctly for a double. Only shift 63 bits
-       * because of the 1 that is present by implication in IEEE 754.*/
-      uDoubleSignificand >>= 63 - DOUBLE_NUM_SIGNIFICAND_BITS;
-
-      /* Subtract 1 which is present by implication in IEEE 754 */
-      uDoubleSignificand -= 1ULL << (DOUBLE_NUM_SIGNIFICAND_BITS);
-
-      nPrecisionBits = IEEE754_Private_CountPrecisionBits(uInt) - (64 - nDoubleUnbiasedExponent);
-
-      if(nPrecisionBits > DOUBLE_NUM_SIGNIFICAND_BITS) {
-         /* Will lose precision if converted */
-         return IEEE754_UINT_TO_DOUBLE_OOB;
       }
    }
 
-   return IEEE754_AssembleDouble(nIsNegative,
-                                 uDoubleSignificand,
-                                 nDoubleUnbiasedExponent);
+   #undef ROUNDED_AWAY_BITS
+   #undef ROUNDED_AWAY_MASK
+   #undef ROUNDED_AWAY_HALF
+
+   /* Remove the leading 1 which is implied in IEEE 754 */
+   return IEEE754_AssembleDoubleBits(nIsNegative,
+                                     uDoubleSignificand & DOUBLE_SIGNIFICAND_MASK,
+                                     nDoubleUnbiasedExponent);
 }
 
-#endif /* ! QCBOR_DISABLE_PREFERRED_FLOAT */
 
 
 

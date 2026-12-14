@@ -10255,7 +10255,7 @@ static const struct NumberConversion NumberConversions[] = {
       QCBOR_SUCCESS,
       CONVERT_ALL,
       18446744073709551615.0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
+      QCBOR_SUCCESS
    },
 
    {
@@ -10269,7 +10269,7 @@ static const struct NumberConversion NumberConversions[] = {
       QCBOR_SUCCESS,
       CONVERT_ALL,
       0.0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
+      QCBOR_SUCCESS
    },
    {
       "Negative integer -9223372036854775808 (INT64_MIN)",
@@ -10282,7 +10282,7 @@ static const struct NumberConversion NumberConversions[] = {
       QCBOR_ERR_NUMBER_SIGN_CONVERSION,
       CONVERT_ALL,
       -9223372036854775808.0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
+      QCBOR_SUCCESS
    },
    {
       "Negative integer -18446744073709551616 (-2^64)",
@@ -10295,12 +10295,13 @@ static const struct NumberConversion NumberConversions[] = {
       QCBOR_ERR_NUMBER_SIGN_CONVERSION,
       CONVERT_ALL,
       -18446744073709551616.0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
+      QCBOR_SUCCESS
    },
    {
-      /* 2^53 + 1 is exact in an int64_t but not in a double, where it
-       * rounds down to 2^53. This pins down that a lossy integer to
-       * double conversion is a success, not an error. */
+      /* 2^53 + 1 is exact in an int64_t but not in a double. It is
+       * halfway between 2^53 and 2^53 + 2 and the tie goes to the
+       * even significand, 2^53. This pins down that a lossy integer
+       * to double conversion is a success, not an error. */
       "Positive integer 9007199254740993 (2^53 + 1), not exact as a double",
       {(uint8_t[]){0x1b, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}, 9},
       CONVERT_ALL,
@@ -10311,7 +10312,54 @@ static const struct NumberConversion NumberConversions[] = {
       QCBOR_SUCCESS,
       CONVERT_ALL,
       9007199254740992.0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
+      QCBOR_SUCCESS
+   },
+   {
+      /* 2^53 + 3 is halfway between 2^53 + 2 and 2^53 + 4. The tie
+       * goes to the even significand, 2^53 + 4, so this rounds up. */
+      "Positive integer 9007199254740995 (2^53 + 3), rounds up to 2^53 + 4",
+      {(uint8_t[]){0x1b, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03}, 9},
+      CONVERT_ALL,
+      9007199254740995LL,
+      QCBOR_SUCCESS,
+      CONVERT_ALL,
+      9007199254740995ULL,
+      QCBOR_SUCCESS,
+      CONVERT_ALL,
+      9007199254740996.0,
+      QCBOR_SUCCESS
+   },
+   {
+      /* -(2^53 + 1) is a tie between -2^53 and -(2^53 + 2). Ties go to
+       * the even significand, -2^53, the same as for positive values. */
+      "Negative integer -9007199254740993 (-(2^53 + 1)), rounds to -2^53",
+      {(uint8_t[]){0x3b, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, 9},
+      CONVERT_ALL,
+      -9007199254740993LL,
+      QCBOR_SUCCESS,
+      CONVERT_ALL,
+      0ULL,
+      QCBOR_ERR_NUMBER_SIGN_CONVERSION,
+      CONVERT_ALL,
+      -9007199254740992.0,
+      QCBOR_SUCCESS
+   },
+   {
+      /* -9223372036854778880 is -1 - 9223372036854778879. Its nearest
+       * double is -9223372036854779904. Rounding 9223372036854778879
+       * first and then subtracting 1 gives -9223372036854777856, one
+       * step off, so this checks the 1 is added before rounding. */
+      "Negative integer -9223372036854778880, a 65-bit negative that must round once",
+      {(uint8_t[]){0x3b, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0b, 0xff}, 9},
+      CONVERT_ALL,
+      0,
+      QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW,
+      CONVERT_ALL,
+      0ULL,
+      QCBOR_ERR_NUMBER_SIGN_CONVERSION,
+      CONVERT_ALL,
+      -9223372036854779904.0,
+      QCBOR_SUCCESS
    },
    {
       "Double Floating point value 100.3",
@@ -10415,7 +10463,7 @@ static const struct NumberConversion NumberConversions[] = {
       QCBOR_SUCCESS,
       QCBOR_CONVERT_TYPE_XINT64,
       100.0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
+      QCBOR_SUCCESS
    },
    {
       /* The item is a type 0 integer, which is exactly what all three
@@ -10476,7 +10524,7 @@ static const struct NumberConversion NumberConversions[] = {
       QCBOR_SUCCESS,
       QCBOR_CONVERT_TYPE_XINT64,
       9223372036854775808.0,
-      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
+      QCBOR_SUCCESS
    },
    {
          "single precision 2^31, too large for a 32-bit long",

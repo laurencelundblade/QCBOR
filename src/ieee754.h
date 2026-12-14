@@ -190,25 +190,32 @@ struct IEEE754_ToInt
 IEEE754_SingleToInt(uint32_t uSingle);
 
 
-/**
- * @brief Convert an unsigned integer to a double with no precision loss.
- *
- * @param[in] uInt  The value to convert.
- * @param[in] uIsNegative   0 if positive, 1 if negative.
- *
- * @returns Either the converted number or 0.5 if no conversion.
- *
- * The conversion will fail if the input can not be represented in the
- * 52 bits or precision that a double has. 0.5 is returned to indicate
- * no conversion. It is out-of-band from non-error results, because
- * all non-error results are whole integers.
- */
-#define IEEE754_UINT_TO_DOUBLE_OOB 0.5
-double
-IEEE754_UintToDouble(uint64_t uInt, int uIsNegative);
-
-
 #endif /* ! QCBOR_DISABLE_PREFERRED_FLOAT */
+
+
+/**
+ * @brief Convert an unsigned integer to the nearest double.
+ *
+ * @param[in] uInt          The magnitude to convert.
+ * @param[in] nIsNegative   0 if positive, 1 if negative.
+ * @param[out] pbIsExact    Set to 1 if the result is exact and 0 if it
+ *                          was rounded. May be @c NULL.
+ *
+ * @returns The bits of the double (a binary64 as specified in IEEE 754)
+ *          nearest to the value.
+ *
+ * Values up to 2^53 are always exact. Larger values with more than
+ * 53 significant bits are rounded to the nearest double, with ties
+ * going to the even significand, the IEEE 754 default. This always
+ * succeeds; every uint64_t is in range for a double.
+ *
+ * This uses only integer operations, so it gives the same result on
+ * every platform, needs no floating-point hardware or library and is
+ * not affected by the floating-point rounding mode. It is available
+ * even when QCBOR_DISABLE_PREFERRED_FLOAT is defined.
+ */
+uint64_t
+IEEE754_UintToDouble(uint64_t uInt, int nIsNegative, int *pbIsExact);
 
 
 /**
