@@ -5,6 +5,20 @@ All notable changes to QCBOR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [unreleased] 2026-MM-DD
+
+### Fixed
+- An effectively infinite loop when the encode CBOR input to
+  QCBORDecode_GetInt64ConvertAll() and QCBORDecode_GetUInt64ConvertAll() is
+  a big float with exponent INT64_MAX and mantissa 0 and
+  QCBOR_CONVERT_TYPE_BIGFLOAT is allowed.
+- QCBORDecode_GetInt64ConvertAll() and QCBORDecode_GetUInt64ConvertAll() failed
+  and did nothing on big floats with big number mantissas even though
+  QCBOR_CONVERT_TYPE_BIGFLOAT was requested.
+- QCBORDecode_GetDoubleConvertAll() returned NaN instead of 0.0 for big floats
+  and decimal fractions with a zero mantissa and a very large exponent.
+
+
 ## [1.7.0] 2026-11-21
 
 ### Added

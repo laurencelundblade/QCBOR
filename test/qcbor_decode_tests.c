@@ -8755,6 +8755,130 @@ static const struct NumberConversion NumberConversions[] = {
       -INFINITY,
       FLOAT_ERR_CODE_NO_FLOAT_HW(EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS))
    },
+   /* A zero mantissa is zero for any exponent. Before this was
+    * fixed, base 2 exponentiation of a zero mantissa looped once per
+    * unit of exponent (up to INT64_MAX times), a zero mantissa with a
+    * negative exponent was reported as an underflow, and conversion
+    * to double gave NaN (0 * infinity) for very large exponents. */
+   {
+      "Big float 0 * 2^^INT64_MAX",
+      {(uint8_t[]){
+         0xC5, 0x82,
+         0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+         0x00}, 12},
+      0xffffUL,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      0xffffUL,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      0xffffUL,
+      0.0,
+      FLOAT_ERR_CODE_NO_FLOAT_HW(EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS))
+   },
+   {
+      "Big float 0 * 2^^INT64_MIN",
+      {(uint8_t[]){
+         0xC5, 0x82,
+         0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+         0x00}, 12},
+      0xffffUL,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      0xffffUL,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      0xffffUL,
+      0.0,
+      FLOAT_ERR_CODE_NO_FLOAT_HW(EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS))
+   },
+   {
+      "Big float with zero pos bignum mantissa 2(h'') * 2^^INT64_MAX",
+      {(uint8_t[]){
+         0xC5, 0x82,
+         0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+         0xC2, 0x40}, 13},
+      0xffffUL,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      0xffffUL,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      0xffffUL,
+      0.0,
+      FLOAT_ERR_CODE_NO_FLOAT_HW(EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS))
+   },
+   {
+      "Decimal fraction 0 * 10^^INT64_MAX",
+      {(uint8_t[]){
+         0xC4, 0x82,
+         0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+         0x00}, 12},
+      0xffffUL,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      0xffffUL,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      0xffffUL,
+      0.0,
+      FLOAT_ERR_CODE_NO_FLOAT_HW(EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS))
+   },
+   /* Big floats with big number mantissas are converted only when
+    * QCBOR_CONVERT_TYPE_BIGFLOAT is requested, never because
+    * QCBOR_CONVERT_TYPE_DECIMAL_FRACTION is. */
+   {
+      "Big float with pos bignum mantissa 257 * 2^^3, convert BIGFLOAT only",
+      {(uint8_t[]){0xC5, 0x82, 0x03, 0xC2, 0x42, 0x01, 0x01}, 7},
+      QCBOR_CONVERT_TYPE_BIGFLOAT,
+      2056,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      QCBOR_CONVERT_TYPE_BIGFLOAT,
+      2056,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      QCBOR_CONVERT_TYPE_BIGFLOAT,
+      2056.0,
+      FLOAT_ERR_CODE_NO_FLOAT_HW(EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS))
+   },
+   {
+      "Big float with pos bignum mantissa 257 * 2^^3, convert DECIMAL_FRACTION only",
+      {(uint8_t[]){0xC5, 0x82, 0x03, 0xC2, 0x42, 0x01, 0x01}, 7},
+      QCBOR_CONVERT_TYPE_DECIMAL_FRACTION,
+      0,
+      QCBOR_ERR_UNEXPECTED_TYPE,
+      QCBOR_CONVERT_TYPE_DECIMAL_FRACTION,
+      0,
+      QCBOR_ERR_UNEXPECTED_TYPE,
+      QCBOR_CONVERT_TYPE_DECIMAL_FRACTION,
+      0.0,
+      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_UNEXPECTED_TYPE)
+   },
+   {
+      "Big float with neg bignum mantissa -258 * 2^^3, convert BIGFLOAT only",
+      {(uint8_t[]){0xC5, 0x82, 0x03, 0xC3, 0x42, 0x01, 0x01}, 7},
+      QCBOR_CONVERT_TYPE_BIGFLOAT,
+      -2064,
+      EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS),
+      QCBOR_CONVERT_TYPE_BIGFLOAT,
+      0,
+      EXP_AND_MANTISSA_ERROR(QCBOR_ERR_NUMBER_SIGN_CONVERSION),
+      QCBOR_CONVERT_TYPE_BIGFLOAT,
+      -2064.0,
+      FLOAT_ERR_CODE_NO_FLOAT_HW(EXP_AND_MANTISSA_ERROR(QCBOR_SUCCESS))
+   },
+   {
+      "Big float with neg bignum mantissa -258 * 2^^3, convert DECIMAL_FRACTION only",
+      {(uint8_t[]){0xC5, 0x82, 0x03, 0xC3, 0x42, 0x01, 0x01}, 7},
+      QCBOR_CONVERT_TYPE_DECIMAL_FRACTION,
+      0,
+      QCBOR_ERR_UNEXPECTED_TYPE,
+      QCBOR_CONVERT_TYPE_DECIMAL_FRACTION,
+      0,
+      QCBOR_ERR_UNEXPECTED_TYPE,
+      QCBOR_CONVERT_TYPE_DECIMAL_FRACTION,
+      0.0,
+      FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_ERR_UNEXPECTED_TYPE)
+   },
    {
       "Positive bignum 0xffff",
       {(uint8_t[]){0xC2, 0x42, 0xff, 0xff}, 4},
