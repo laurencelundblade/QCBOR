@@ -158,13 +158,17 @@ extern "C" {
  *
  * When using spiffy decode methods to get an item by label from a map
  * the whole map is internally traversed including nested arrays and
- * maps. If there is any unrecoverable error during that traversal,
- * the retrieval by label will fail. The unrecoverable error will be
- * returned even if it is not because the item being sought is in
- * error. Recoverable errors will be ignored unless they are on the
- * item being sought, in which case the unrecoverable error will be
- * returned. Unrecoverable errors are those indicated by
- * QCBORDecode_IsUnrecoverableError().
+ * maps. If there is any unrecoverable or not-well-formed error during
+ * that traversal, the retrieval by label will fail. That error will
+ * be returned even if it is not because the item being sought is in
+ * error. Other recoverable errors will be ignored unless they are on
+ * the item being sought, in which case that error will be
+ * returned. The same traversal finds the end of a map or array when
+ * it is exited with QCBORDecode_ExitMap() or QCBORDecode_ExitArray(),
+ * so not-well-formed input is reported then too. Unrecoverable errors
+ * are those indicated by QCBORDecode_IsUnrecoverableError() and
+ * not-well-formed errors are those indicated by
+ * QCBORDecode_IsNotWellFormedError().
  *
  * @anchor Disabilng-Tag-Decoding
  * # Disabilng Tag Decoding

@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   QCBOR_CONVERT_TYPE_BIGFLOAT was requested.
 - QCBORDecode_GetDoubleConvertAll() returned NaN instead of 0.0 for big floats
   and decimal fractions with a zero mantissa and a very large exponent.
+- Map searching by label now errors out on all not-well-formed CBOR. It used
+  to silently skip such that could be skipped and are associated with the
+  error codes QCBOR_ERR_BAD_TYPE_7, QCBOR_ERR_UNSUPPORTED and QCBOR_ERR_BAD_INT.
+- No HW FPU is required anymore for floating point support. Setting
+  QCBOR_DISABLE_FLOAT_HW_USE still disables support for e.g. conversion
+  functions, which might pull Soft FPU functions from the standard library
+  which have a high memory footprint.
 
 
 ## [1.7.0] 2026-11-21
