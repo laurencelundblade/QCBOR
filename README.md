@@ -574,6 +574,7 @@ EAT and CWT.
 * Maksim Hayder for QCBORDecode_GetItemsInMap() security report
 * Brian Sipos for lots of packaging, CI and release stuff
 * Jujian for finding and reporting some bugs and security issues
+* Yuvraj Pradhan for reporting security issues
 
 
 ### Copyright for this README

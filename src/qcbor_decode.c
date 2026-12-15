@@ -5125,10 +5125,10 @@ QCBOR_Private_Exponentitate10(const uint64_t uMantissa,
    if(uResult != 0) {
       /* This loop will run a maximum of 19 times because
        * UINT64_MAX < 10 ^^ 19. More than that will cause
-       * exit with the overflow error
-       */
+       * exit with the overflow error. */
       for(; nExponent > 0; nExponent--) {
          if(uResult > UINT64_MAX / 10) {
+            /* The next multiplication would overflow */
             return QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW;
          }
          uResult = uResult * 10;
@@ -5168,28 +5168,33 @@ QCBOR_Private_Exponentitate2(const uint64_t uMantissa,
                              int64_t        nExponent,
                              uint64_t      *puResult)
 {
-   uint64_t uResult;
+   uint64_t uResult = uMantissa;
 
-   uResult = uMantissa;
-
-   /* This loop will run a maximum of 64 times because INT64_MAX <
-    * 2^31. More than that will cause exit with the overflow error
-    */
-   while(nExponent > 0) {
-      if(uResult > UINT64_MAX >> 1) {
-         return QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW;
+   if(uResult != 0) {
+      /* This loop will run a maximum of 64 times because
+       * UINT64_MAX < 2 ^^ 64. More than that will cause
+       * exit with the overflow error. */
+      while(nExponent > 0) {
+         if(uResult > UINT64_MAX >> 1) {
+            /* The next shift would overflow */
+            return QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW;
+         }
+         uResult = uResult << 1;
+         nExponent--;
       }
-      uResult = uResult << 1;
-      nExponent--;
-   }
 
-   while(nExponent < 0 ) {
-      if(uResult == 0) {
-         return QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW;
+      /* This loop will run a maximum of 65 times because any
+       * non-zero uint64_t becomes zero after 64 shifts. More than
+       * that will cause exit with the underflow error. */
+      while(nExponent < 0 ) {
+         if(uResult == 0) {
+            return QCBOR_ERR_CONVERSION_UNDER_OVER_FLOW;
+         }
+         uResult = uResult >> 1;
+         nExponent++;
       }
-      uResult = uResult >> 1;
-      nExponent++;
    }
+   /* else, mantissa is zero so this returns zero */
 
    *puResult = uResult;
 
@@ -5749,7 +5754,7 @@ QCBOR_Private_Int64ConvertAll(const QCBORItem *pItem,
          break;
 
       case QCBOR_TYPE_BIGFLOAT_POS_BIGNUM:
-         if(uConvertTypes & QCBOR_CONVERT_TYPE_DECIMAL_FRACTION) {
+         if(uConvertTypes & QCBOR_CONVERT_TYPE_BIGFLOAT) {
             int64_t    nMantissa;
             QCBORError uErr;
             uErr = QCBOR_Private_ConvertPositiveBigNumToSigned(pItem->val.expAndMantissa.Mantissa.bigNum, &nMantissa);
@@ -5766,7 +5771,7 @@ QCBOR_Private_Int64ConvertAll(const QCBORItem *pItem,
          break;
 
       case QCBOR_TYPE_BIGFLOAT_NEG_BIGNUM:
-         if(uConvertTypes & QCBOR_CONVERT_TYPE_DECIMAL_FRACTION) {
+         if(uConvertTypes & QCBOR_CONVERT_TYPE_BIGFLOAT) {
             int64_t    nMantissa;
             QCBORError uErr;
             uErr = QCBOR_Private_ConvertNegativeBigNumToSigned(pItem->val.expAndMantissa.Mantissa.bigNum, &nMantissa);
@@ -6145,7 +6150,7 @@ QCBOR_Private_UInt64ConvertAll(const QCBORItem *pItem,
          break;
 
       case QCBOR_TYPE_BIGFLOAT_POS_BIGNUM:
-         if(uConvertTypes & QCBOR_CONVERT_TYPE_DECIMAL_FRACTION) {
+         if(uConvertTypes & QCBOR_CONVERT_TYPE_BIGFLOAT) {
             uint64_t   uMantissa;
             QCBORError uErr;
             uErr = QCBOR_Private_ConvertPositiveBigNumToUnsigned(pItem->val.expAndMantissa.Mantissa.bigNum,
@@ -6163,7 +6168,7 @@ QCBOR_Private_UInt64ConvertAll(const QCBORItem *pItem,
          break;
 
       case QCBOR_TYPE_BIGFLOAT_NEG_BIGNUM:
-         if(uConvertTypes & QCBOR_CONVERT_TYPE_DECIMAL_FRACTION) {
+         if(uConvertTypes & QCBOR_CONVERT_TYPE_BIGFLOAT) {
             return QCBOR_ERR_NUMBER_SIGN_CONVERSION;
          } else {
             return QCBOR_ERR_UNEXPECTED_TYPE;
@@ -6467,6 +6472,30 @@ QCBOR_Private_ConvertBigNumToDouble(const UsefulBufC BigNum)
 #endif /* QCBOR_DISABLE_FLOAT_HW_USE */
 
 
+#if !defined(QCBOR_DISABLE_FLOAT_HW_USE) && !defined(QCBOR_DISABLE_EXP_AND_MANTISSA)
+/**
+ * @brief Multiply a mantissa by a power of the base for a double conversion.
+ *
+ * @param[in] dMantissa  The mantissa.
+ * @param[in] dPower     The base raised to the exponent, possibly infinity or 0.
+ *
+ * @returns  The product.
+ *
+ * A zero mantissa gives zero for any exponent. Without the check,
+ * an exponent large enough that @c dPower is infinity gives
+ * 0 * infinity, which is NaN.
+ */
+static double
+QCBOR_Private_ScaleMantissa(const double dMantissa, const double dPower)
+{
+   if(dMantissa == 0.0) {
+      return 0.0;
+   }
+   return dMantissa * dPower;
+}
+#endif /* ! QCBOR_DISABLE_FLOAT_HW_USE && ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+
+
 
 
 /**
@@ -6498,8 +6527,8 @@ QCBOR_Private_DoubleConvertAll(const QCBORItem *pItem,
       case QCBOR_TYPE_DECIMAL_FRACTION:
          if(uConvertTypes & QCBOR_CONVERT_TYPE_DECIMAL_FRACTION) {
             // Underflow gives 0, overflow gives infinity
-            *pdValue = (double)pItem->val.expAndMantissa.Mantissa.nInt *
-                        pow(10.0, (double)pItem->val.expAndMantissa.nExponent);
+            *pdValue = QCBOR_Private_ScaleMantissa((double)pItem->val.expAndMantissa.Mantissa.nInt,
+                                                   pow(10.0, (double)pItem->val.expAndMantissa.nExponent));
          } else {
             return QCBOR_ERR_UNEXPECTED_TYPE;
          }
@@ -6508,8 +6537,8 @@ QCBOR_Private_DoubleConvertAll(const QCBORItem *pItem,
       case QCBOR_TYPE_BIGFLOAT:
          if(uConvertTypes & QCBOR_CONVERT_TYPE_BIGFLOAT ) {
             // Underflow gives 0, overflow gives infinity
-            *pdValue = (double)pItem->val.expAndMantissa.Mantissa.nInt *
-                              exp2((double)pItem->val.expAndMantissa.nExponent);
+            *pdValue = QCBOR_Private_ScaleMantissa((double)pItem->val.expAndMantissa.Mantissa.nInt,
+                                                   exp2((double)pItem->val.expAndMantissa.nExponent));
          } else {
             return QCBOR_ERR_UNEXPECTED_TYPE;
          }
@@ -6536,7 +6565,8 @@ QCBOR_Private_DoubleConvertAll(const QCBORItem *pItem,
       case QCBOR_TYPE_DECIMAL_FRACTION_POS_BIGNUM:
          if(uConvertTypes & QCBOR_CONVERT_TYPE_DECIMAL_FRACTION) {
             double dMantissa = QCBOR_Private_ConvertBigNumToDouble(pItem->val.expAndMantissa.Mantissa.bigNum);
-            *pdValue = dMantissa * pow(10, (double)pItem->val.expAndMantissa.nExponent);
+            *pdValue = QCBOR_Private_ScaleMantissa(dMantissa,
+                                                   pow(10, (double)pItem->val.expAndMantissa.nExponent));
          } else {
             return QCBOR_ERR_UNEXPECTED_TYPE;
          }
@@ -6546,7 +6576,8 @@ QCBOR_Private_DoubleConvertAll(const QCBORItem *pItem,
          if(uConvertTypes & QCBOR_CONVERT_TYPE_DECIMAL_FRACTION) {
             /* Must subtract 1 for CBOR negative integer offset */
             double dMantissa = -1-QCBOR_Private_ConvertBigNumToDouble(pItem->val.expAndMantissa.Mantissa.bigNum);
-            *pdValue = dMantissa * pow(10, (double)pItem->val.expAndMantissa.nExponent);
+            *pdValue = QCBOR_Private_ScaleMantissa(dMantissa,
+                                                   pow(10, (double)pItem->val.expAndMantissa.nExponent));
          } else {
             return QCBOR_ERR_UNEXPECTED_TYPE;
          }
@@ -6555,7 +6586,8 @@ QCBOR_Private_DoubleConvertAll(const QCBORItem *pItem,
       case QCBOR_TYPE_BIGFLOAT_POS_BIGNUM:
          if(uConvertTypes & QCBOR_CONVERT_TYPE_BIGFLOAT) {
             double dMantissa = QCBOR_Private_ConvertBigNumToDouble(pItem->val.expAndMantissa.Mantissa.bigNum);
-            *pdValue = dMantissa * exp2((double)pItem->val.expAndMantissa.nExponent);
+            *pdValue = QCBOR_Private_ScaleMantissa(dMantissa,
+                                                   exp2((double)pItem->val.expAndMantissa.nExponent));
          } else {
             return QCBOR_ERR_UNEXPECTED_TYPE;
          }
@@ -6564,7 +6596,8 @@ QCBOR_Private_DoubleConvertAll(const QCBORItem *pItem,
       case QCBOR_TYPE_BIGFLOAT_NEG_BIGNUM:
          if(uConvertTypes & QCBOR_CONVERT_TYPE_BIGFLOAT) {
             double dMantissa = -1-QCBOR_Private_ConvertBigNumToDouble(pItem->val.expAndMantissa.Mantissa.bigNum);
-            *pdValue = dMantissa * exp2((double)pItem->val.expAndMantissa.nExponent);
+            *pdValue = QCBOR_Private_ScaleMantissa(dMantissa,
+                                                   exp2((double)pItem->val.expAndMantissa.nExponent));
          } else {
             return QCBOR_ERR_UNEXPECTED_TYPE;
          }

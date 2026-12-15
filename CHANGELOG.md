@@ -5,9 +5,18 @@ All notable changes to QCBOR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.7.1] 2026-12-XX
+## [1.7.1] 2026-12-15
 
 ### Fixed
+- An effectively infinite loop when the encode CBOR input to
+  QCBORDecode_GetInt64ConvertAll() and QCBORDecode_GetUInt64ConvertAll() is
+  a big float with exponent INT64_MAX and mantissa 0 and
+  QCBOR_CONVERT_TYPE_BIGFLOAT is allowed.
+- QCBORDecode_GetInt64ConvertAll() and QCBORDecode_GetUInt64ConvertAll() failed
+  and did nothing on big floats with big number mantissas even though
+  QCBOR_CONVERT_TYPE_BIGFLOAT was requested.
+- QCBORDecode_GetDoubleConvertAll() returned NaN instead of 0.0 for big floats
+  and decimal fractions with a zero mantissa and a very large exponent.
 - Map searching by label now errors out on all not-well-formed CBOR. It used
   to silently skip such that could be skipped and are associated with the
   error codes QCBOR_ERR_BAD_TYPE_7, QCBOR_ERR_UNSUPPORTED and QCBOR_ERR_BAD_INT.
@@ -15,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   QCBOR_DISABLE_FLOAT_HW_USE still disables support for e.g. conversion
   functions, which might pull Soft FPU functions from the standard library
   which have a high memory footprint.
+
 
 ## [1.7.0] 2026-11-21
 
