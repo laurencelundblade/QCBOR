@@ -383,8 +383,12 @@ QCBOREncode_AddFloatRawToMapN(QCBOREncodeContext *pCtx,
  *                             most significant byte first (network
  *                             byte order).
  *
- * This encodes CBOR tag numbers 2 and 3, positive and negative big
- * numbers, as defined in
+ * This encodes a bignum. This adhere's to the single
+ * integer number space used by CBOR and preferred-plus
+ * serialization. Positive values between 0 and (2^64)-1 are encoded as
+ * major type 0 integers. Negative values between -(2^64) and -1 are
+ * encoded as major type 1 integers. Values outside those ranges
+ * are encoded as tag 2 or 3 as defined in
  * [RFC 8949 section 3.4.3](https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.3).
  *
  * This performs the offset of one required when encoding negative
@@ -392,11 +396,6 @@ QCBOREncode_AddFloatRawToMapN(QCBOREncodeContext *pCtx,
  * @c BigNumber is zero (empty or all zero bytes), zero is encoded.
  *
  * Leading zeros are not encoded.
- *
- * This uses preferred-plus serialization described specifically for big
- * numbers. Positive values between 0 and (2^64)-1 are encoded as
- * common type 0 integers. Negative values between -(2^64) and -1 are
- * encoded as common type 1 integers.
  *
  * See @ref BigNumbers for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See
@@ -441,7 +440,7 @@ QCBOREncode_AddTBigNumberToMapN(QCBOREncodeContext *pCtx,
  *                             byte order).
  *
  * This is the same as QCBOREncode_AddTBigNumber(), without preferred
- * serialization. This always outputs tag 2 or 3, never type 0 or 1
+ * serialization. This always outputs tag 2 or 3, never major type 0 or 1
  * integers. A zero is always output as a positive big number (tag
  * 2), whatever @c bNegative.
  *
@@ -491,16 +490,19 @@ QCBOREncode_AddTBigNumberNoPreferredToMapN(QCBOREncodeContext *pCtx,
  * uTagRequirement is @ref QCBOR_ENCODE_AS_BORROWED, the tag number is
  * not even output and this equivalent to QCBOREncode_AddBytes().
  *
- * No leading zeros are removed. No offset of one is performed for
- * negative numbers. There is no conversion to type 0 and type 1
- * integers.
+ * This does not perform offset of one required for negative numbers. That
+ * must be performed by the caller before calling this.
+ *
+ * No leading zeros are removed. There is no conversion to type 0 and type 1
+ * integers for preferred serialization.
  *
  * This is mostly an inline implementation that links in no additional
  * object from the QCBOR library.
  *
  * This is most useful when a big number library has been linked, and
  * it can be (trivially) used to perform the offset of one for
- * negative numbers.
+ * negative numbers (but it won't help with preferred serialization
+ * which requires encoding as major type 0 and 1 when possible).
  *
  * See @ref BigNumbers for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See QCBORDecode_GetTBigNumberRaw(), the

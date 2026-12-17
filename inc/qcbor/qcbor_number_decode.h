@@ -599,7 +599,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
 
 
 /**
- * @brief Decode next item as a big number encoded using preferred
+ * @brief Decode next item as a bignum encoded using preferred
  *        serialization.
  *
  * @param[in] pCtx              The decode context.
@@ -638,9 +638,6 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
  * @c pbIsNegative is an input parameter that determines the sign of the
  * big number. The sign must be known because the decoding of a
  * positive big number is different than a negative.
- *
- * This works whether or not QCBORDecode_StringsTagCB() is installed
- * to process tags 2 and 3.
  *
  * See @ref BigNumbers for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See QCBOREncode_AddTBigNumber(), the
