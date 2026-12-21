@@ -147,7 +147,7 @@ however small its value.
 |                     | Unified with Integers         | Not Unified                                                         |
 |---------------------|-------------------------------|---------------------------------------------------------------------|
 | Encoding            | QCBOREncode_AddTBigNumber()   | QCBOREncode_AddTBigNumberNoPreferred(), QCBOREncode_AddTBigNumberRaw() |
-| Decoding            | QCBORDecode_GetTBigNumber()   | QCBORDecode_GetTBigNumberNoPreferred(), QCBORDecode_GetTBigNumberRaw() |
+| Decoding            | QCBORDecode_GetTBigNumber()   | QCBORDecode_GetTBigNumberRaw()                                      |
 | Example: 1          | 0x01                          | 0xc24101                                                            |
 | Example: 2^64       | 0xc249010000000000000000      | 0xc249010000000000000000                                            |
 

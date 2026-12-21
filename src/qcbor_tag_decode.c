@@ -1304,6 +1304,9 @@ QCBOR_Private_ExpMantissaDataType(const uint64_t   uTagToProcess,
 
 
 /* Public function; see qcbor_tag_decode.h */
+/* Someday there could be a different version of this that fully
+ * processes the bignum into an adjusted mantissa. It would need
+ * a memory allocator. It could still output to a QCBORItem. */
 QCBORError
 QCBORDecode_ExpMantissaTagCB(QCBORDecodeContext *pDecodeCtx,
                              void               *pTagDecodersContext,

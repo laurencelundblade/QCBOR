@@ -378,7 +378,7 @@ QCBOREncode_Private_AddTBigNumberMain(QCBOREncodeContext *pMe,
    BigNumberNLZ = QCBOREncode_Private_SkipLeadingZeros(BigNumber);
 
    /* Zero has no sign. A "negative zero" would otherwise go through
-    * the offset of one below and come out as a negative number such
+    * the offset-of-one below and come out as a negative number such
     * as -1 or -2^64. The number is zero if it is empty or all zero
     * bytes. */
    bIsNegative = bNegative && UsefulBuf_SkipLeading(BigNumber, 0x00).len > 0;

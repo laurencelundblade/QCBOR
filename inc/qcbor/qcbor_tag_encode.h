@@ -96,7 +96,7 @@ extern "C" {
  * limit for encoding, QCBOR decoding is limited to a
  * depth of @ref QCBOR_MAX_TAGS_PER_ITEM.
  *
- * ### Borrowing Tag Content
+ * ### Borrowing Tag Content @anchor BorrowingTagContent
  *
  * As explained in @ref AreTagsOptional, tag content for a specific
  * tag is often encoded without including the tag number.  This
