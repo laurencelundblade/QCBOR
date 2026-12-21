@@ -68,7 +68,7 @@ All of QCBOR's methods of decoding floating-point are able to decode
 general serialization.
 
 QCBOREncode_AddDoubleRaw() and QCBOREncode_AddFloatRaw() do not do
-ordinary serialization.  One reason to them is NaN payloads.  Another
+preferred serialization.  One reason to them is NaN payloads.  Another
 reason would be for a protocol or a receiver that deosn't support
 single or half-precision.
 
@@ -341,7 +341,7 @@ disables use of hardware instructions for the float and double types
 in C for some architectures.
  
 
-# Bignums {#BigNumbers}
+# Bignums {#Bignums}
 
 ## Basics
 
@@ -378,16 +378,15 @@ an int64_t or uint64_t. On the wire, though, only values outside
 to -(2^63)-1 fit in major type 1 but not in any C integer type; see
 the discussion of 65-bit negative numbers below.
 
-## Negative Bignums
+## Negative Bignums {#NegativeBignums}
 
 Tag number 2 marks a positive bignum and tag number 3 a negative one.
 The tag content is a byte string in both cases. For tag 2 it is
 simply the magnitude (absolute value), so 256 encodes as 0xc2420100.
-For tag 3 it is not: a tag 3 byte string holding n represents the
-value -1 - n, so the magnitude is offset by one.
 
-This is the same rule major type 1 uses. Without the offset there
-would be two encodings of zero, one positive and one negative.
+For tag 3, there is the same negative number offset-of-one 
+that is used for major type 1. The byte string holding n represents the
+value -1 - n.
 
 To encode a negative bignum, subtract one from its magnitude. To
 decode one, add one to the value of the byte string.
@@ -414,200 +413,268 @@ through unadjusted and leave the offset to the caller. They are also
 much smaller in code size.
 
 
-## Preferred-Plus Serialization
+## Preferred-Plus Serialization {#BignumPreferred}
 
-For the integer number space, preferred-plus, RFC 8949 preferrred,
-deterministic and Section 4.2.1 of RFC 8949 all use the
-same serialization. They all define only one way to serialize
-a give integer value. They remove leading zeros in encoded
-bignums and reduces major types 0 and 1 to the smallest
-form that can hold the value.
+For integers, preferred-plus serialization and deterministic
+serialization, both defined in draft-ietf-cbor-serialization, agree
+with RFC 8949 preferred serialization (Section 4.1) and core
+deterministic encoding (Section 4.2.1). Each allows only one encoding
+of a given integer value:
 
-The most important aspect of this is that the range from -(2^64) to (2^64)-1
-must be encoded as major type 0 or 1, never as a bignum.
-Said another way, where bignums and major type 0 or 1 overlap, the bignum must
-not be used.
+- The argument of major type 0 or 1 is encoded in the shortest form
+  that holds it.
+- A bignum's byte string has no leading zeros.
+- Any value in the range of major types 0 and 1, -(2^64) to (2^64)-1,
+  is encoded as major type 0 or 1, never as a bignum.
 
-Academically speaking, this reduction of the bignum space to the
-integer space is not about serialization. It doesn't change the way
-bignums and integers are serialized by themselves. What it is
-is a redeinition of the CBOR data models where bignums are in use.
-Normally in a CBOR data model, every tag is an independent
-data type, but in this special case it is folded into the same integer
-number space as major type 0 and 1.
+The last rule matters most. Where bignums and major types 0 and 1
+overlap, the bignum is not used:
 
-Note, also that CBOR can encode what can be called "65-bit negative
-numbers", 64 bits of precision and one bit to indicate the number is negative.
-These can't be represented by 64-bit two's complement signed
-integers or 64-bit unsigned integers. While many programming
-environments, like Ruby and Python that have bignum support built
-in will support these, some environments like C do not. Note also CPU
-instructions do not support these directly. QCBOR bignum decoding supports them with
-explicit code to carry the negative number in as a uint64_t and a sign
-indicator. Bignum specific preferred serialization requires
-encoding of 65-bit negative integers.
+| Value      | Bignum encoding            | Preferred-plus encoding    |
+| :--------- | :------------------------- | :------------------------- |
+| 5          | 0xc24105                   | 0x05                       |
+| 256        | 0xc2420100                 | 0x190100                   |
+| -256       | 0xc341ff                   | 0x38ff                     |
+| -(2^64)    | 0xc348ffffffffffffffff     | 0x3bffffffffffffffff       |
+| 2^64       | 0xc249010000000000000000   | same (needs a bignum)      |
+| -(2^64)-1  | 0xc349010000000000000000   | same (needs a bignum)      |
 
-## QCBOR APIs
+Strictly speaking, this rule isn't about serialization. It doesn't
+change how a bignum or an integer is serialized. Instead it changes
+the data model. Normally each CBOR tag is its own data type, but tags
+2 and 3 are folded into the same integer number space as major types
+0 and 1.
 
-QCBOR supports bignums in several ways. The bignum decoding
-APIs are more complex than others in QCBOR because applying the
-offset-of-one for negative numbers can increase the size of the big
-number, requiring an output buffer — the one place in CBOR
-where this occurs.
+Major type 1 can also encode integers that need 65 bits: 64 bits of
+magnitude plus a sign. These are the values from -(2^63)-1 down to
+-(2^64), and they fit in neither an int64_t nor a uint64_t. Languages
+with built-in bignums, such as Python and Ruby, handle them naturally,
+but C does not, and CPUs have no instructions for them.
 
-QCBOREncode_AddTBigNumber() and QCBORDecode_GetTBigNumber() are the
-most comprehensive and easiest-to-use APIs. They automatically apply
-the offset-of-one for negative numbers and reduce to major type 0 and 1 for
-preferred serialization.
+Preferred-plus makes these values unavoidable. Because everything down
+to -(2^64) must be encoded as major type 1, an encoder converting a
+bignum in this range must produce them and a decoder must accept them.
+QCBOR's bignum functions handle them with explicit code that carries
+the major type 1 argument (n, where the value is -1 - n) as a uint64_t
+plus a sign. The magnitude of -(2^64) is 2^64, which takes 9 bytes, so
+a decode output buffer of at least 9 bytes covers every value in the
+major type 0 and 1 range.
 
-The Raw() APIs do little more than handle tag numbers, serving mostly
-as inline wrappers around byte string handling. When using these, the
-offset-of-one for negative numbers must be applied manually. This is
-straightforward if values are passed to a bignum math library, and
-in that case the Raw() functions may be more efficient and produce
-less object code than QCBORDecode_GetTBigNumber(). Note that
-QCBORDecode_GetTBigNumber() requires an output buffer, whereas
-QCBORDecode_GetTBigNumberRaw() does not.
+### Bignums in decimal fractions and big floats
 
-QCBOREncode_AddTBigNumberNoPreferred() and
-QCBORDecode_GetTBigNumberNoPreferred() apply the offset-of-one but
-process the range from -(2^64) to (2^64)−1 as bignum rather than
-as major type 0 and 1 integers.
+The mantissa in decimal fraction (tag 4) and big float (tag 5)
+can be either a bignum or major type 0 or major type 1 integer.
+This is because of their definition, not because of preferred
+serialization of a bignum mantissa even though it looks like 
+it. Thus, even if preferred serialization is in force, it
+is OK for a bignum in the mantissa 
 
-QCBORDecode_VGetNext() can also decode bignums, provided the tag
-handling callback QCBORDecode_StringsTagCB() has been configured. It
-returns a @ref QCBORItem of type @ref QCBOR_TYPE_POSBIGNUM or
-@ref QCBOR_TYPE_NEGBIGNUM — analogous to
-QCBORDecode_GetTBigNumberRaw() — without the offset-of-one
-applied. QCBORDecode_StringsTagCB() is lightweight and contributes
-little object code.
 
-Items returned by QCBORDecode_VGetNext() can in turn be fully
-processed with QCBORDecode_ProcessBigNumber(), which applies the
-offset-of-one (and therefore requires an output buffer), recognizes
-major type 0 and 1 integers and converts them to bignum representation,
-and can verify conformance with preferred serialization. It does,
-however, pull in a significant amount of object code. The reason big
-number processing via QCBORDecode_VGetNext() is split into two steps —
-unlike other tags — is precisely this output buffer requirement and
-the object code cost of full processing.
+## QCBOR APIs {#BignumAPIs}
 
-Finally, many other QCBOR number-decoding APIs can decode and convert
-bignum. For example, QCBORDecode_GetDoubleConvertAll() can
-convert bignum to double-precision floats, and
+QCBOR has several ways to encode and decode bignums. They trade
+convenience against object code size:
+
+- QCBOREncode_AddTBigNumber() and QCBORDecode_GetTBigNumber() do
+  everything and are the easiest to use.
+- The Raw() functions are small and leave the offset-of-one and
+  intger unification to the caller.
+- The NoPreferred() functions always use bignums, even for small
+  values.
+- QCBORDecode_VGetNext() with QCBORDecode_BigNumTagCB(), optionally
+  followed by QCBORDecode_ProcessBigNumber(), suits code that
+  processes items generically.
+
+QCBOREncode_AddTBigNumber() and QCBORDecode_GetTBigNumber() apply the
+offset-of-one for negative values and follow preferred-plus
+serialization. On encode, a value in the range of major types 0 and 1
+is written as an integer. On decode, a major type 0 or 1 integer is
+accepted and returned in bignum form, so the caller gets the same
+result however the value was encoded.
+
+Because adding one to a negative bignum's tag content can make it one
+byte longer, QCBORDecode_GetTBigNumber() needs an output buffer. Make
+it one byte longer than the largest tag content expected, and never
+smaller than 9 bytes, the size of the magnitude of -(2^64).
+
+The Raw() functions, QCBOREncode_AddTBigNumberRaw() and
+QCBORDecode_GetTBigNumberRaw(), don't apply the offset-of-one or
+integer unification. The encoder is an inline function that writes the
+tag number followed by the bytes as given. The decoder checks the tag
+number and returns a pointer to the bytes in the input. Neither needs
+an output buffer, and both produce less object code than
+QCBOREncode_AddTBigNumber() and QCBORDecode_GetTBigNumber().
+The caller must apply the offset-of-one for negative values, which is
+simple when the bytes go straight to a bignum math library. The caller
+is also responsible for integer unification. The Raw() encoder writes a
+bignum even when the value would fit in major type 0 or 1, and doesn't
+remove leading zeros. The Raw() decoder doesn't accept a major type 0
+or 1 integer in place of a bignum.
+
+QCBOREncode_AddTBigNumberNoPreferred() applies the offset-of-one but
+treat every value as a bignum, including those from -(2^64) to
+(2^64)-1. They are for protocols that require tag 2 or 3 for a field
+whatever its value, a choice RFC 8949 Section 4.2.2 leaves to each
+protocol.
+
+QCBORDecode_VGetNext() can also return bignums, provided
+QCBORDecode_BigNumTagCB() is installed for tags 2 and 3, for example
+by QCBORDecode_CompatibilityV1(). The item has type
+@ref QCBOR_TYPE_POSBIGNUM or @ref QCBOR_TYPE_NEGBIGNUM and holds the
+tag content exactly as it appears on the wire, as
+QCBORDecode_GetTBigNumberRaw() does. For a negative bignum that is n,
+not the magnitude. QCBORDecode_BigNumTagCB() adds little object code.
+
+To finish decoding such an item, pass it to
+QCBORDecode_ProcessBigNumber(). It applies the offset-of-one (so it
+also needs an output buffer), converts major type 0 and 1 integers to
+bignum form and, in @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS,
+rejects bignums that don't conform to preferred-plus. It brings in a
+significant amount of object code. That cost, together with the
+output buffer, is why bignum decoding through QCBORDecode_VGetNext()
+takes two steps when other tags take one.
+
+Finally, many other QCBOR decoding functions accept and convert
+bignums. GetInt64ConvertAll() and GetUInt64ConvertAll() convert a bignum to an integer when it fits, and GetDoubleConvertAll() converts it to a double, rounded if it has more than 53 significant bits.
 QCBORDecode_GetTDecimalFractionBigMantissa() returns a decimal
-fraction's mantissa as a bignum. All of these handle the
-offset-of-one and preferred serialization unless their name ends in
-Raw().
-
+fraction's mantissa as a bignum. Except for the Raw() variants, these
+apply the offset-of-one. The tables below show how each one handles
+the integer unification.
 
 ### APIs Overview
 
-The following tables list all the functions that encode and decode 
-bignum in some way or another.
+These tables list the v2 functions that encode or decode bignums. The
+v1 functions are covered under Backwards Compatibility below.
 
-The columns in the table are as follows:
+Bignums, decimal fractions and big floats are all tags, so all of
+these functions work with tags. Those with a T in their name take a
+uTagRequirement parameter, so they can either require a tag number or
+operate on borrowed tag content. The decode-and-convert functions, such as
+QCBORDecode_GetInt64ConvertAll(), don't take this parameter and
+require the bignum, decimal fraction or big float to have been
+encoded with a tag number.
+
+The columns are:
 
 <dl>
-  <dt>Tag & Type</dt>
-  <dd>Outputs / Checks the tag number and CBOR major type.</dd>
-  
-  <dt>Offset</dt>
-  <dd>Handles the offset-of-one for negative numbers. Some of these decode functions 
-  require an output buffer because the output size may increase. Decoding 
-  ignores leading zeros and the empty string has the value 0.
+  <dt>Offset-of-one</dt>
+  <dd>The function applies the offset-of-one for negative values (see
+  @ref NegativeBignums). If blank, the caller works with the raw tag
+  content and must apply the offset-of-one itself. Decoding functions
+  that apply it and return a bignum need an output buffer, because the
+  result can be one byte longer than the tag content; see individual QCBOR API documentation
+  for how to size it. Unless @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS
+  is set, these decoding functions ignore leading zeros
+  and treat an empty byte string as 0 for tag 2 and -1 for tag 3.</dd>
 
-  When bignum conformance checking is on, 
-  @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS, decoding errors out
-  on leading zeros or empty string.</dd>
+  <dt>Unification</dt>
+  <dd>The function performs integer unification (see @ref BignumPreferred). On encode, a value in the range of major types 0 and
+  1 is written as an integer. On decode, a major type 0 or 1 integer
+  is accepted in place of a bignum.</dd>
 
-  <dt>Integer Unification</dt>
-  <dd>This is the preferred serialization unificaton of bignum
-  with type 0 and 1 integers. Values in the range of type 0 and 1 are encoded
-  as type 0 and 1, not bignums.
-
-  When bignum conformance checking is on,
-  @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS, decoding errors out if
-  unification is not performed.</dd>
-  
   <dt>Size</dt>
-  <dd>A rough characterization of size of the object code linked.</dd>
+  <dd>A rough indication of how much object code the function pulls
+  in: Small, Med or Large.</dd>
 </dl>
 
-The cell indicators are as follows:
+The cell indicators are:
 
 <dl>
   <dt>X</dt>
-  <dd>Supported</dd>
+  <dd>Yes.</dd>
   <dt>x</dt>
-  <dd>Type 0 and 1 are handled because of the tag definition, but because of
-  preferred serialization requirement, conformance of bignums is
-  still checked.</dd>
+  <dd>The mantissa of a decimal fraction or big float can be either an
+  integer or a bignum, as the definitions of those tags allow. The
+  effect is similar to integer unification, but formally it is not
+  the same thing.</dd>
+  <dt>(blank)</dt>
+  <dd>No.</dd>
 </dl>
 
-#### Encoding
 
-| Function                                        | Tag & Type | Offset | Unification | Size  |
-| :---------------------------------------------- | :--------: | :----: | :---------: | :---- |
-| QCBOREncode_AddTBigNumber()                     |    X       |    X   |      X      | Large |
-| QCBOREncode_AddTBigNumberNoPreferred()          |    X       |    X   |             | Large | 
-| QCBOREncode_AddTBigNumberRaw()                  |    X       |        |             | Small |
-| QCBOREncode_AddTDecimalFractionBigMantissa()    |    X       |    X   |      x      | Large |
-| QCBOREncode_AddTDecimalFractionBigMantissaRaw() |    X       |        |             | Med   |
-| QCBOREncode_AddTBigFloatBigMantissa()           |    X       |    X   |      x      | Large |
-| QCBOREncode_AddTBigFloatBigMantissaRaw()        |    X       |        |             | Med   |
+| Encoding Function                               | Offset-of-one | Unification | Size  |
+| :---------------------------------------------- | :-----------: | :---------: | :---- |
+| QCBOREncode_AddTBigNumber()                     |       X       |      X      | Large |
+| QCBOREncode_AddTBigNumberNoPreferred()          |       X       |             | Large |
+| QCBOREncode_AddTBigNumberRaw()                  |               |             | Small |
+| QCBOREncode_AddTDecimalFractionBigMantissa()    |       X       |      x      | Large |
+| QCBOREncode_AddTDecimalFractionBigMantissaRaw() |               |             | Med   |
+| QCBOREncode_AddTBigFloatBigMantissa()           |       X       |      x      | Large |
+| QCBOREncode_AddTBigFloatBigMantissaRaw()        |               |             | Med   |
 
-#### Decoding
+| Decoding Function                                     | Offset-of-one | Unification | Size  |
+| :---------------------------------------------------- | :-----------: | :---------: | :---- |
+| QCBORDecode_GetTBigNumber()                           |       X       |      X      | Large |
+| QCBORDecode_GetTBigNumberRaw()                        |               |             | Med   |
+| QCBORDecode_VGetNext() with QCBORDecode_BigNumTagCB() |               |             | Small |
+| QCBORDecode_ProcessBigNumber()                        |       X       |      X      | Large |
+| QCBORDecode_GetInt64ConvertAll()                      |       X       |      x      | Large |
+| QCBORDecode_GetUInt64ConvertAll()                     |       X       |      x      | Large |
+| QCBORDecode_GetDoubleConvertAll()                     |       X       |      x      | Large |
+| QCBORDecode_GetTDecimalFractionBigMantissa()          |       X       |      x      | Large |
+| QCBORDecode_GetTBigFloatBigMantissa()                 |       X       |      x      | Large |
+| QCBORDecode_GetTDecimalFractionBigMantissaRaw()       |               |      x      | Large |
+| QCBORDecode_GetTBigFloatBigMantissaRaw()              |               |      x      | Large |
 
-| Function                                        | Tag & Type | Offset | Unification | Size  |
-| :---------------------------------------------- | :--------: | :----: | :---------: | :---- |
-| QCBORDecode_GetTBigNumber()                     |    X       |    X   |      X      | Large |
-| QCBORDecode_ProcessBigNumber()                  |    X       |    X   |      X      | Large |
-| QCBORDecode_ProcessBigNumber()                  |    X       |    X   |      X      | Large |
-| QCBORDecode_GetTBigNumberNoPreferred()          |    X       |    X   |             | Large |
-| QCBORDecode_StringsTagCB(),QCBORDecode_VGetNext() |    X     |        |             | Small |
-| QCBORDecode_GetInt64ConvertAll()                |    X       |    X   |      x      | Large |
-| QCBORDecode_GetUInt64ConvertAll()               |    X       |    X   |      x      | Large |
-| QCBORDecode_GetDoubleConvertAll()               |    X       |    X   |      x      | Large |
-| QCBORDecode_GetTDecimalFractionBigMantissa()    |    X       |    X   |      x      | Large |
-| QCBORDecode_GetTBigFloatBigMantissa()           |    X       |    X   |      x      | Large |
-| QCBORDecode_GetTDecimalFractionBigMantissaRaw() |    X       |        |      x      | Large |
-| QCBORDecode_GetTBigFloatBigMantissaRaw()        |    X       |        |      x      | Large |
 
-TODO: measure code size accurately for the above functions
+### Preferred-Plus Decode Conformance Checking {#BignumConformance}
 
-## "Borrowed" Bignum Tag Content
+Decode conformance checking is controlled by several flags, each
+covering one aspect of preferred-plus serialization. They apply to all
+decoding, not just bignums. Three of them matter for bignums:
 
-Like all other tag decoding functions in QCBOR, the bignum tag
-decoders can also work with borrowed tag content for bignums. For
-example, the value of a map item might be specified that it be decoded
-as a bignum even though there is no tag number indicating so.
+- @ref QCBOR_DECODE_MODE_ONLY_SHORTEST_CBOR_ARGUMENT requires every
+  argument to be encoded in its shortest form. That covers major type
+  0 and 1 integers, but also the tag number and the length of a
+  bignum's byte string.
+- @ref QCBOR_DECODE_MODE_NO_INDEF_LENGTH rejects a bignum whose byte
+  string is indefinite-length.
+- @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS applies the
+  rules specific to bignums. It reports an error for a bignum with
+  leading zeros, an empty bignum, or a bignum whose value fits in
+  major type 0 or 1. This applies wherever a bignum is decoded,
+  including the mantissas of decimal fractions and big floats.
 
-The main thing to mention here is that without a tag number, there's
-nothing in the encoded CBOR to indicate the sign. That must be
-indicated some other way. For example, it might be that the map item
-is defined to always be a positive bignum.
+@ref QCBOR_DECODE_MODE_PREFERRED_PLUS turns on all of these.
 
-On the encode side, that means the sign boolean is ignored when
-QCBOREncode_AddTBigNumber() is called with @c uTagRequirement other
-than @ref QCBOR_ENCODE_AS_TAG. The protocol design should
-include some other means to carry the sign or assume the sign
-is always the same.
 
-On the decode side in QCBORDecode_GetTBigNumber(), the sign boolean becomes an input parameter rather
-than an output parameter so that it can know
-whether to apply the offset of one in case the value is negative.
 
-The protocol item using borrowed tag content may be
-specified to use preferred/deterministic serialization.
-This works fine as the decoder can tell when the
-input is bignum because it's a byte string. The issue
-with the sign is as mentioned above.
+## "Borrowed" Bignum Tag Content {#BignumBorrowedContent}
+
+Like QCBOR's other tag encoding and decoding functions, the bignum
+functions can operate on borrowed tag content: the tag content without
+the tag number (see @ref BorrowingTagContent). For bignums this raises one significant issue, the
+sign. Normally the tag number, 2 or 3, carries the sign. With borrowed
+tag content there is no tag number, so nothing in the encoded byte
+string says whether the value is negative.
+
+A protocol that uses borrowed bignum content must therefore either
+specify that the sign is always the same, typically positive, or carry
+the sign some other way. Either way,
+the application supplies the sign to QCBOR.
+
+On encode, QCBOREncode_AddTBigNumber() uses the sign boolean to decide
+whether to apply the offset-of-one, but writes no tag number.
+
+On decode, QCBORDecode_GetTBigNumber() takes the sign boolean as an
+input rather than returning it as an output, so that it knows whether
+to apply the offset-of-one. 
+
+A protocol item that uses borrowed tag content may also be required
+to use preferred-plus serialization. This works because a decoder can
+tell the two forms apart: a value in the range of major types 0 and 1
+is encoded as an integer, and anything else as a byte string. In the
+integer form the major type carries the sign. So on encode the sign
+boolean also selects major type 0 or 1, and on decode the sign comes
+from the encoded data rather than from the caller. Only the byte string form
+depends on the sign the protocol specifies. Such an item should be
+defined as either an integer or a byte string, not a byte string
+only.
 
 ## Backwards Compatibility with QCBOR v1
 
 QCBOR v1 supports only the minimal pass through processing of big
-numbers, not the offset of one for negative values or the bignum
+numbers, not the offset-of-one for negative values or the bignum
 specific preferred serialization. The main functions in v1 are
 QCBOREncode_AddTPositiveBignum(), QCBOREncode_AddTNegativeBignum() and
 QCBORDecode_GetBignum(). These are equivalent to
@@ -615,11 +682,11 @@ QCBOREncode_AddTBigNumberRaw() and QCBORDecode_GetTBigNumberRaw().
 
 Also, in v1 @ref CBOR_TAG_POS_BIGNUM and @ref CBOR_TAG_NEG_BIGNUM are
 always processed into a @ref QCBORItem of type @ref QCBOR_TYPE_POSBIGNUM
-and @ref QCBOR_TYPE_NEGBIGNUM by an equivalent of QCBORDecode_StringsTagCB.
+and @ref QCBOR_TYPE_NEGBIGNUM by an equivalent of QCBORDecode_BigNumTagCB.
 
 All the v1 methods for bignum such as
 QCBOREncode_AddTPositiveBignum() and QCBORDecode_GetBignum() are fully
-supported in v2. When QCBORDecode_StringsTagCB() is installed for tags
+supported in v2. When QCBORDecode_BigNumTagCB() is installed for tags
 2 and 3 such as by calling QCBORDecode_CompatibilityV1(), QCBOR v2 big
 number behavior is 100% backwards compatible.
  

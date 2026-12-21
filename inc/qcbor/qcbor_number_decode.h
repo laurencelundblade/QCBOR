@@ -549,7 +549,7 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pCtx,
  * This exists to process a @ref QCBORItem that is expected to be a
  * big number encoded with preferred serialization. This will turn the
  * types listed in the table below into a big number. In particular it
- * will apply the offset of one needed to get the actual value for
+ * will apply the offset-of-one needed to get the actual value for
  * @ref QCBOR_TYPE_NEGBIGNUM.  Leading zeros are removed. The value 0
  * is always returned as a one-byte big number with the value 0x00.
  *
@@ -570,7 +570,7 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pCtx,
  * @c pBigNum.len reports the required length. Note that the size of
  * the output buffer, @c *pBigNumberBuf, should be 1 byte larger than
  * the size of the @c Item.val.bignum when the input @c Item is @ref
- * QCBOR_TYPE_NEGBIGNUM because the application of the offset of one
+ * QCBOR_TYPE_NEGBIGNUM because the application of the offset-of-one
  * for negative numbers may have an arithmetic carry. A way to size
  * the output buffer is MIN(9, Item.val.bignum.len + 1). 9 comes from
  * the length of they type @ref QCBOR_TYPE_65BIT_NEG_INT plus the
@@ -582,11 +582,11 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pCtx,
  * value must not be in the range that can be encoded as type 0 or 1.
  *
  * The object code for this is surprisingly large at about 1KB.  This
- * is to apply the offset of one for the negative values and to
+ * is to apply the offset-of-one for the negative values and to
  * operate all the data types used by big number specific preferred-plus
  * serialization.
  *
- * See @ref BigNumbers for a useful overview of CBOR big numbers and
+ * See @ref Bignums for an overview of CBOR big numbers and
  * QCBOR's support for them. See also  QCBORDecode_GetTBigNumber()
  * and QCBOREncode_AddTBigNumber().
  */
@@ -639,11 +639,9 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
  * big number. The sign must be known because the decoding of a
  * positive big number is different than a negative.
  *
- * See @ref BigNumbers for a useful overview of CBOR big numbers and
+ * See @ref Bignums for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See QCBOREncode_AddTBigNumber(), the
- * encode counter part for this. See also
- * QCBORDecode_GetTBigNumberNoPreferred() and
- * QCBORDecode_GetTBigNumberRaw().
+ * encode counter part for this. See also QCBORDecode_GetTBigNumberRaw().
  *
  * Please see @ref Decode-Errors-Overview "Decode Errors Overview".
  *
@@ -690,27 +688,28 @@ QCBORDecode_GetTBigNumberInMapSZ(QCBORDecodeContext   *pCtx,
  * numbers, as defined in [RFC 8949 section 3.4.3]
  * (https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.3).
  *
- * This returns the raw byte string representing the big number
+ * This returns the unprocessed byte string representing the big number
  * directly. It does not remove leading zeros, process an empty string
- * as zero, nor apply the required the offset of one for negative big
+ * as zero, nor apply the required the offset-of-one for negative big
  * numbers. It will error out on big numbers that have been encoded as
  * type 0 and 1 integers as required for big number preferred
  * serialization.
  *
  * This is most useful when a big number library has been linked, and
- * it can be (trivially) used to perform the offset of one for
+ * it can be (trivially) used to perform the offset-of-one for
  * negative numbers.
  *
- * This links in much less object code than
- * QCBORDecode_GetTBigNumber().
+ * This links in much less object code than QCBORDecode_GetTBigNumber().
  *
  * This does the same minimal processing as installing
- * QCBORDecode_StringsTagCB() installed to handle @ref
+ * QCBORDecode_BigNumTagCB() installed to handle @ref
  * CBOR_TAG_POS_BIGNUM and @ref CBOR_TAG_NEG_BIGNUM so
  * QCBORDecode_VGetNext() returns a @ref QCBORItem of type @ref
- * QCBOR_TYPE_POSBIGNUM or @ref QCBOR_TYPE_POSBIGNUM
+ * QCBOR_TYPE_POSBIGNUM or @ref QCBOR_TYPE_POSBIGNUM.
+ * This processing includes the preferred-plus conformance checking
+ * enabled by @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS.
  *
- * See @ref BigNumbers for a useful overview of CBOR big numbers and
+ * See @ref Bignums for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See QCBOREncode_AddTBigNumberRaw() for
  * the encoding counter part. See QCBORDecode_GetTBigNumber() which
  * does perform the offset for negative numbers and handles preferred
@@ -893,9 +892,9 @@ QCBORDecode_GetTDecimalFractionBigMantissaInMapSZ(QCBORDecodeContext    *pCtx,
  *
  * In the encoded CBOR, the mantissa may be a type 0 (positive
  * integer), type 1 (negative integer), type 2 tag 2 (positive big
- * number) or type 2 tag 3 (negative big number). This implementation
- * will convert all these to a big number. The limit to this
- * conversion is the size of @c MantissaBuffer.
+ * number) or type 2 tag 3 (negative big number).  @c MantissaBuffer
+ * is used only for major type 0 and 1 conversion so it
+ * never needs to be more than 8 bytes.
  *
  * See also QCBORDecode_GetInt64ConvertAll(),
  * QCBORDecode_GetUInt64ConvertAll() and

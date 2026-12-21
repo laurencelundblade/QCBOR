@@ -437,7 +437,7 @@ Done:
  * The "65-bit negs" are values CBOR can encode that can't fit into an
  * int64_t or uint64_t. They are decoded as a special type
  * @ref QCBOR_TYPE_65BIT_NEG_INT. Note that this type does NOT take
- * into account the offset of one for CBOR negative integers. It must
+ * into account the offset-of-one for CBOR negative integers. It must
  * be applied to get the correct value. Applying this offset would
  * overflow a uint64_t.
  */

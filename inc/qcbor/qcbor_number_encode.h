@@ -391,13 +391,13 @@ QCBOREncode_AddFloatRawToMapN(QCBOREncodeContext *pCtx,
  * are encoded as tag 2 or 3 as defined in
  * [RFC 8949 section 3.4.3](https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.3).
  *
- * This performs the offset of one required when encoding negative
+ * This performs the offset-of-one required when encoding negative
  * numbers. There is no negative zero: if @c bNegative is true and
  * @c BigNumber is zero (empty or all zero bytes), zero is encoded.
  *
  * Leading zeros are not encoded.
  *
- * See @ref BigNumbers for a useful overview of CBOR big numbers and
+ * See @ref Bignums for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See
  * QCBOREncode_AddTBigNumberNoPreferred() to encode without conversion
  * to common integer types 0 and 1. See QCBOREncode_AddTBigNumberRaw()
@@ -446,9 +446,9 @@ QCBOREncode_AddTBigNumberToMapN(QCBOREncodeContext *pCtx,
  *
  * Leading zeros are removed before encoding.
  *
- * See @ref BigNumbers for a useful overview of CBOR big numbers and
+ * See @ref Bignums for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See also QCBOREncode_AddTBigNumber().
- * See QCBORDecode_GetTBigNumberNoPreferred(), the decode counter part
+ * QCBORDecode_GetTBigNumber() works as the decode counter part
  * for this.
  */
 static void
@@ -490,7 +490,7 @@ QCBOREncode_AddTBigNumberNoPreferredToMapN(QCBOREncodeContext *pCtx,
  * uTagRequirement is @ref QCBOR_ENCODE_AS_BORROWED, the tag number is
  * not even output and this equivalent to QCBOREncode_AddBytes().
  *
- * This does not perform offset of one required for negative numbers. That
+ * This does not perform offset-of-one required for negative numbers. That
  * must be performed by the caller before calling this.
  *
  * No leading zeros are removed. There is no conversion to type 0 and type 1
@@ -500,11 +500,11 @@ QCBOREncode_AddTBigNumberNoPreferredToMapN(QCBOREncodeContext *pCtx,
  * object from the QCBOR library.
  *
  * This is most useful when a big number library has been linked, and
- * it can be (trivially) used to perform the offset of one for
+ * it can be (trivially) used to perform the offset-of-one for
  * negative numbers (but it won't help with preferred serialization
  * which requires encoding as major type 0 and 1 when possible).
  *
- * See @ref BigNumbers for a useful overview of CBOR big numbers and
+ * See @ref Bignums for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See QCBORDecode_GetTBigNumberRaw(), the
  * decode counter part for this. See also QCBOREncode_AddTBigNumber().
  */

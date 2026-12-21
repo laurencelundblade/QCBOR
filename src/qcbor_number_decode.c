@@ -2108,7 +2108,7 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
                                       uTagRequirement,
                                       QCBORDecode_Private_BigNumberTypes,
                                       QCBORDecode_Private_BigNumberTagNumbers,
-                                      QCBORDecode_StringsTagCB,
+                                      QCBORDecode_BigNumTagCB,
                                       NULL,
                                       uOffset,
                                       pItem);
@@ -2386,8 +2386,6 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
    const uint8_t *qTypes;
    uint64_t       auTagNumbers[2];
 
-
-
    if(pMe->uLastError) {
       return;
    }
@@ -2433,7 +2431,7 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
             }
             *pbIsNegative = true;
             /* Reverse the offset by 1 for type 1 negative value to be
-             * consistent with big num case below which don't offset
+             * consistent with bignum case below which don't offset
              * because it requires big number arithmetic. This is a
              * bug fix for QCBOR v1.5.
              *
@@ -2463,7 +2461,7 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
          break;
 
 #ifndef QCBOR_DISABLE_TAGS
-      /* If tags are disabled, mantissas can never be big nums */
+      /* If tags are disabled, mantissas can never be bignums */
       case QCBOR_TYPE_DECIMAL_FRACTION_POS_BIGNUM:
       case QCBOR_TYPE_BIGFLOAT_POS_BIGMANTISSA:
          *pnExponent = pItem->val.expAndMantissa.nExponent;

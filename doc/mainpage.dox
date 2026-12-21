@@ -30,7 +30,7 @@ Subject Matter:
 - @ref SpiffyDecode "The 'spiffy' decode functions for easier map decoding"
 - CBOR Numbers
    - @ref Floating-Point "Encoding and decoding floating-point"
-   - @ref BigNumbers "Characteristics, encoding and decoding big numbers"
+   - @ref Bignums "Characteristics, encoding and decoding big numbers"
 - Tags
    - @ref CBORTags
 
