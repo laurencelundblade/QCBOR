@@ -2129,21 +2129,30 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
       return;
    }
 
-
-
    if(pItem->uDataType == QCBOR_TYPE_INT64 ||
       pItem->uDataType == QCBOR_TYPE_UINT64 ||
       pItem->uDataType == QCBOR_TYPE_65BIT_NEG_INT) {
+      /* A major type 0/1 integer in place of an actual bignum */
+
+      /* This always accepts preferred serialization of bignums. That means
+       * accepting major type 0 and 1 integers. */
       pMe->uLastError = (uint8_t)QCBORDecode_Private_CheckBigNumberInteger(pMe,
                                                                            uTagRequirement,
                                                                            uOffset,
                                                                            pItem);
    } else {
-      /* First entry is what borrowed content is decoded as. For that,
-       * *pbIsNegative is an input. */
-      const bool bBorrowedNeg = uTagRequirement != QCBOR_TAG_REQUIREMENT_TAG &&
-                                pItem->uDataType == QCBOR_TYPE_BYTE_STRING &&
-                                *pbIsNegative;
+      /* Must be an actual big number here */
+
+      /* Don't know if bignum is explicitly tagged or borrowed yet, but
+       * get ready for borrowed by making the first entry, the default
+       * in the tag numbers of interest, the right one for the sign.
+       * We also don't know if *pbIsNegative is input or output
+       * at this point, but assume it is input.
+       *
+       * The check for uTagRequirement is only for sanitizers that flag
+       * reading uninitialized booleans.
+       */
+      const bool bBorrowedNeg = uTagRequirement != QCBOR_TAG_REQUIREMENT_TAG && *pbIsNegative;
       const uint64_t auTagNumbers[] = {
          bBorrowedNeg ? CBOR_TAG_NEG_BIGNUM : CBOR_TAG_POS_BIGNUM,
          bBorrowedNeg ? CBOR_TAG_POS_BIGNUM : CBOR_TAG_NEG_BIGNUM,
@@ -2158,7 +2167,6 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
                                          uOffset,
                                          pItem);
    }
-
 
    if(pMe->uLastError) {
       return;

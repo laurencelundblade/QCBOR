@@ -360,77 +360,157 @@ QCBORDecode_Private_CheckDecodedTag(QCBORDecodeContext          *pMe,
 }
 
 
+#ifndef QCBOR_DISABLE_TAGS
+
+/* QCBOR v2 version of QCBORDecode_Private_CheckUndecodedTag().
+ *
+ * Every tag number must be processed, so there must be no more than one
+ * that the caller hasn't consumed, and it must be of interest. */
+static QCBORError
+QCBORDecode_Private_CheckUndecodedTagV2(QCBORDecodeContext          *pMe,
+                                        const QCBORItem             *pItem,
+                                        const size_t                 uOffset,
+                                        const uint64_t              *uTagNumbers,
+                                        const enum QCBORDecodeTagReq uTagReq,
+                                        uint64_t                    *puTagNumber)
+{
+   uint64_t uTagNumber;
+
+   /* Get the next tag number that the caller hasn't consumed */
+   QCBORDecode_Private_TagNumberCursor(pMe, pItem, uOffset, &uTagNumber);
+
+   if(uTagNumber == CBOR_TAG_INVALID64) {
+      if(uTagReq == QCBOR_TAG_REQUIREMENT_TAG) {
+         return QCBOR_ERR_MISSING_TAG_NUMBER;
+      }
+      /* Not explicitly tagged, but it could be borrowed tag content so
+       * return the first in the list of tags of interest as that is
+       * the what the tag number is for borrowed content. Usually there
+       * is only one tag number in the list.*/
+      *puTagNumber = uTagNumbers[0];
+      return QCBOR_SUCCESS;
+   }
+
+   if(!QCBORDecode_Private_CheckItemTagNumbers(uTagNumber, uTagNumbers)) {
+      /* A tag number that is not of interest is always an error */
+      return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
+   }
+
+   if(uTagReq == QCBOR_TAG_REQUIREMENT_NOT_A_TAG) {
+      /* There was a tag number of interest, so this is an error */
+      return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
+   }
+
+   /* Now it is know that this is THE tag number. */
+   *puTagNumber = uTagNumber;
+
+   if(pMe->uTagNumberIndex != QCBOR_ALL_TAGS_PROCESSED) {
+      /* Right tag number, but there are more tag numbers between this one
+       * and the content and that's not OK */
+      return QCBOR_ERR_UNPROCESSED_TAG_NUMBER;
+   }
+
+   return QCBOR_SUCCESS;
+}
+
+
+/* QCBOR v1 version of QCBORDecode_Private_CheckUndecodedTag().
+ *
+ * The caller doesn't consume tag numbers in v1. Only the inner tag
+ * number, the one next to the content, can be the one to decode as. Any
+ * others are an error unless additional tags are allowed. */
+static QCBORError
+QCBORDecode_Private_CheckUndecodedTagV1(QCBORDecodeContext          *pMe,
+                                        const QCBORItem             *pItem,
+                                        const uint64_t              *uTagNumbers,
+                                        const enum QCBORDecodeTagReq uTagReqArg,
+                                        uint64_t                    *puTagNumber)
+{
+   uint64_t uTagNumber;
+
+   const bool bAllowAdditional = uTagReqArg & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS;
+   const enum QCBORDecodeTagReq uTagReq =
+      (enum QCBORDecodeTagReq)((int)uTagReqArg & ~QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS);
+
+   /* Get the inner tag number. (QCBORDecode_NthTagNumber() counts from
+    * the outer tag number, so it can't be used). */
+   uTagNumber = QCBORDecode_GetNthTag(pMe, pItem, 0);
+
+   if(uTagNumber == CBOR_TAG_INVALID64) {
+      /* No tag number, but it could still be "borrowed" tag content. */
+      if(uTagReq == QCBOR_TAG_REQUIREMENT_TAG) {
+         return QCBOR_ERR_MISSING_TAG_NUMBER;
+      }
+      *puTagNumber = uTagNumbers[0];
+
+   } else if(QCBORDecode_Private_CheckItemTagNumbers(uTagNumber, uTagNumbers)) {
+      /* The tag number is of interest */
+      if(uTagReq == QCBOR_TAG_REQUIREMENT_NOT_A_TAG) {
+         return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
+      }
+      *puTagNumber = uTagNumber;
+
+   } else {
+      /* The tag number is not of interest. If additional tags are
+       * allowed, ignore it and treat this as "borrowed" tag content. */
+      if(uTagReq == QCBOR_TAG_REQUIREMENT_TAG || !bAllowAdditional) {
+         return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
+      }
+      *puTagNumber = uTagNumbers[0];
+   }
+
+   if(!bAllowAdditional) {
+      return QCBORDecode_Private_CheckForExtraTagNumbers(pMe, pItem, uTagNumbers);
+   }
+
+   return QCBOR_SUCCESS;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS */
+
+
 /* Check the tag numbers for tag content that has not been decoded. On
- * success, *puTagNumber is the tag number to decode it as. uTagNumbers
- * must have at least one entry. */
+ * success, *puTagNumber is the tag number to decode it as. For
+ * "borrowed" content that is the first one in uTagNumbers, so
+ * uTagNumbers must have at least one entry. */
 static QCBORError
 QCBORDecode_Private_CheckUndecodedTag(QCBORDecodeContext          *pMe,
                                       const QCBORItem             *pItem,
                                       const size_t                 uOffset,
                                       const uint64_t              *uTagNumbers,
-                                      const enum QCBORDecodeTagReq uTagReqArg,
+                                      const enum QCBORDecodeTagReq uTagReq,
                                       uint64_t                    *puTagNumber)
 {
-   const enum QCBORDecodeTagReq uTagReq =
-      (enum QCBORDecodeTagReq)((int)uTagReqArg & ~QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS);
-
-   /* Unless a tag number of interest is found below, decode as the
-    * first one listed. This is for borrowed content, v1 additional
-    * tags and tags disabled. */
-   *puTagNumber = uTagNumbers[0];
-
 #ifndef QCBOR_DISABLE_TAGS
-   uint64_t   uTagNumber;
-   const bool bModeQCBORv1 = pMe->uDecodeMode & QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS;
-
-   /* Get the tag number out of the item */
-   if(bModeQCBORv1) {
-      /* Use QCBORDecode_GetNthTag() not xxx to get *inner* tag. */
-      uTagNumber = QCBORDecode_GetNthTag(pMe, pItem, 0);
+   if(pMe->uDecodeMode & QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS) {
+      return QCBORDecode_Private_CheckUndecodedTagV1(pMe,
+                                                     pItem,
+                                                     uTagNumbers,
+                                                     uTagReq,
+                                                     puTagNumber);
    } else {
-      QCBORDecode_Private_TagNumberCursor(pMe, pItem, uOffset, &uTagNumber);
+      return QCBORDecode_Private_CheckUndecodedTagV2(pMe,
+                                                     pItem,
+                                                     uOffset,
+                                                     uTagNumbers,
+                                                     uTagReq,
+                                                     puTagNumber);
    }
 
-   if(uTagNumber == CBOR_TAG_INVALID64) {
-      /* There is no tag number, nbut it could still be "borrowed" tag content. */
-      if(uTagReq == QCBOR_TAG_REQUIREMENT_TAG) {
-         return QCBOR_ERR_MISSING_TAG_NUMBER;
-      }
-   } else if(QCBORDecode_Private_CheckItemTagNumbers(uTagNumber, uTagNumbers)) {
-      /* There is a tag number is of interest */
-      if(uTagReq == QCBOR_TAG_REQUIREMENT_NOT_A_TAG) {
-         return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
-      }
-      if(uOffset == pMe->uTagNumberCheckOffset &&
-         pMe->uTagNumberIndex != QCBOR_ALL_TAGS_PROCESSED) {
-         return QCBOR_ERR_UNPROCESSED_TAG_NUMBER;
-      }
-      *puTagNumber = uTagNumber;
-   } else {
-      /* Tag number is not of interest. That's always an error in v2.
-       * In v1 it's OK if additional tags are allowed and a tag of
-       * interest isn't required. */
-      if(!bModeQCBORv1 ||
-         uTagReq == QCBOR_TAG_REQUIREMENT_TAG ||
-         !(uTagReqArg & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS)) {
-         return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
-      }
-   }
-
-   if(bModeQCBORv1 && !(uTagReqArg & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS)) {
-      return QCBORDecode_Private_CheckForExtraTagNumbers(pMe, pItem, uTagNumbers);
-   }
 #else /* ! QCBOR_DISABLE_TAGS */
    (void)pMe;
    (void)pItem;
    (void)uOffset;
-   if(uTagReq == QCBOR_TAG_REQUIREMENT_TAG) {
+
+   if(((int)uTagReq & ~QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) == QCBOR_TAG_REQUIREMENT_TAG) {
       /* Tags are disabled and caller wants the tag checked */
       return QCBOR_ERR_TAGS_DISABLED;
    }
-#endif /* ! QCBOR_DISABLE_TAGS */
 
+   /* With tags disabled, all content is "borrowed" */
+   *puTagNumber = uTagNumbers[0];
    return QCBOR_SUCCESS;
+#endif /* ! QCBOR_DISABLE_TAGS */
 }
 
 
@@ -467,8 +547,8 @@ QCBORDecode_Private_CheckUndecodedTag(QCBORDecodeContext          *pMe,
  *  - If so, QCBORDecode_Private_CheckDecodedTag() checks the tag numbers that
  *    are left and nothing more is done.
  *  - If not, QCBORDecode_Private_CheckUndecodedTag() checks the tag numbers
- *    and picks the one to decode the content as. Then @c pfCB is called to
- *    decode it.
+ *    and picks the one to decode the content as. There are separate versions
+ *    of it for v1 and v2. Then @c pfCB is called to decode the content.
  *
  * If an error is already set, this does nothing.
  *
