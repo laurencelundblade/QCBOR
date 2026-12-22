@@ -5360,6 +5360,22 @@ int32_t BignumDecodeTest(void)
       if(bIsNeg != pTest->bExpectedSign) {
          return MakeTestResultCode(uTestIndex, 8, 0);
       }
+
+      /* Test 3, QCBORDecode_GetTBigNumber(), no v1 compat */
+      QCBORDecode_Init(&DCtx, pTest->Encoded, 0);
+      QCBORDecode_GetTBigNumber(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, BignumBuf,  &ResultBigNum, &bIsNeg);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS) {
+         return MakeTestResultCode(uTestIndex, 10, uErr);
+      }
+
+      if(UsefulBuf_Compare(ResultBigNum, pTest->ExpectedBigNum)) {
+         return MakeTestResultCode(uTestIndex, 11, 0);
+      }
+
+      if(bIsNeg != pTest->bExpectedSign) {
+         return MakeTestResultCode(uTestIndex, 12, 0);
+      }
    }
 
    /* Special case tests of QCBORDecode_ProcessBigNumber() */
