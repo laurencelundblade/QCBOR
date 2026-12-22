@@ -2036,6 +2036,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
 static const uint64_t QCBORDecode_Private_BigNumberTagNumbers[] = {
    CBOR_TAG_POS_BIGNUM,
    CBOR_TAG_NEG_BIGNUM,
+   CBOR_TAG_POS_BIGNUM, /* Intentional dup for QCBORDecode_Private_BigNumberMain()  */
    CBOR_TAG_INVALID64};
 
 static const uint8_t QCBORDecode_Private_BigNumberTypes[] = {
@@ -2123,7 +2124,7 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
                                   UsefulBufC                  *pBigNumber,
                                   bool                        *pbIsNegative)
 {
-   const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
+   bool            bBignumConformance;
 
    if(pMe->uLastError) {
       return;
@@ -2132,36 +2133,39 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
    if(pItem->uDataType == QCBOR_TYPE_INT64 ||
       pItem->uDataType == QCBOR_TYPE_UINT64 ||
       pItem->uDataType == QCBOR_TYPE_65BIT_NEG_INT) {
-      /* A major type 0/1 integer in place of an actual bignum */
-
-      /* This always accepts preferred serialization of bignums. That means
-       * accepting major type 0 and 1 integers. */
+     /* A major type 0/1 integer in place of a tagged bignum. This is
+      * the preferred serialization and is always accepted. */
       pMe->uLastError = (uint8_t)QCBORDecode_Private_CheckBigNumberInteger(pMe,
                                                                            uTagRequirement,
                                                                            uOffset,
                                                                            pItem);
    } else {
-      /* Must be an actual big number here */
+      /* Must be a bignum (error if not) */
 
-      /* Don't know if bignum is explicitly tagged or borrowed yet, but
-       * get ready for borrowed by making the first entry, the default
-       * in the tag numbers of interest, the right one for the sign.
-       * We also don't know if *pbIsNegative is input or output
+      const uint64_t *puTagsOfInterest = QCBORDecode_Private_BigNumberTagNumbers;
+
+      /* Don't know if bignum is explicitly tagged or borrowed yet,
+       * but get ready for borrowed by making the first entry, the
+       * default in the tag numbers of interest, the right one for the
+       * sign.  We also don't know if *pbIsNegative is input or output
        * at this point, but assume it is input.
        *
-       * The check for uTagRequirement is only for sanitizers that flag
-       * reading uninitialized booleans.
+       * When a tag is required, *pbIsNegative is only an output and
+       * the caller may not have set it, so don't read it.
        */
-      const bool bBorrowedNeg = uTagRequirement != QCBOR_TAG_REQUIREMENT_TAG && *pbIsNegative;
-      const uint64_t auTagNumbers[] = {
-         bBorrowedNeg ? CBOR_TAG_NEG_BIGNUM : CBOR_TAG_POS_BIGNUM,
-         bBorrowedNeg ? CBOR_TAG_POS_BIGNUM : CBOR_TAG_NEG_BIGNUM,
-         CBOR_TAG_INVALID64};
+      if(uTagRequirement != QCBOR_TAG_REQUIREMENT_TAG && *pbIsNegative) {
+         /* QCBORDecode_Private_BigNumberTagNumbers has
+          * CBOR_TAG_POS_BIGNUM at both the beginning and end of the
+          * list. If the pointer is to the beginning, positive is the
+          * default for borrowed content, if to the second item
+          * negative is the default. */
+         puTagsOfInterest++;
+      }
 
       QCBORDecode_Private_ProcessTagItem(pMe,
                                          uTagRequirement,
                                          QCBORDecode_Private_BigNumberTypes,
-                                         auTagNumbers,
+                                         puTagsOfInterest,
                                          QCBORDecode_BigNumTagCB,
                                          NULL,
                                          uOffset,
@@ -2171,6 +2175,8 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
    if(pMe->uLastError) {
       return;
    }
+
+   bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
    pMe->uLastError = (uint8_t)QCBORDecode_ProcessBigNumber(*pItem,
                                                            bBignumConformance,
