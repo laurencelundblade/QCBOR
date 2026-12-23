@@ -2036,7 +2036,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
 static const uint64_t QCBORDecode_Private_BigNumberTagNumbers[] = {
    CBOR_TAG_POS_BIGNUM,
    CBOR_TAG_NEG_BIGNUM,
-   CBOR_TAG_POS_BIGNUM, /* Intentional dup for QCBORDecode_Private_BigNumberMain()  */
+   CBOR_TAG_POS_BIGNUM, /* Intentional dup for QCBORDecode_Private_BigNumberMain() */
    CBOR_TAG_INVALID64};
 
 static const uint8_t QCBORDecode_Private_BigNumberTypes[] = {
@@ -2085,33 +2085,42 @@ QCBORDecode_Private_BigNumberRawMain(QCBORDecodeContext          *pMe,
 }
 
 
-/* An integer is the preferred serialization of a small big number. It is
- * an alternative to tags 2 and 3, not the content of one, so there is no
- * tag processing. It is OK for any uTagReq. This only checks that there
- * are no tag numbers left over. */
+/* This is called when the input for a bignum is an integer. It is
+ * really just about tag number processing -- making sure there are no
+ * tag numbers on the integer unless they are explicitly allowed.
+ *
+ * An integer is OK whether uTagReq is for a tag, not a tag or
+ * optional, so only the additional tags flag is checked here.
+ */
 static QCBORError
 QCBORDecode_Private_CheckBigNumberInteger(QCBORDecodeContext          *pMe,
                                           const enum QCBORDecodeTagReq uTagReq,
                                           const size_t                 uOffset,
                                           QCBORItem                   *pItem)
 {
-   const bool bAllowAdditional = uTagReq & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS;
-
    if(!(pMe->uDecodeMode & QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS)) {
-      if(bAllowAdditional) {
+      /* v2 tag processing mode */
+      if(uTagReq & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) {
+         /* Caller's mistake: this flag is only for v1 mode */
          return QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED;
       }
+      /* Error out if there are tag numbers the caller didn't consume */
       return QCBORDecode_Private_GetItemChecks(pMe, QCBOR_SUCCESS, uOffset, pItem);
-   }
 
+   } else {
+      /* QCBOR v1 mode */
 #ifndef QCBOR_DISABLE_TAGS
-   /* QCBOR v1 mode */
-   if(!bAllowAdditional && pItem->auTagNumbers[0] != CBOR_TAG_INVALID16) {
-      return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
-   }
+      if(uTagReq & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) {
+         /* v1 caller doesn't care about additional tags */
+         return QCBOR_SUCCESS;
+      }
+      if(pItem->auTagNumbers[0] != CBOR_TAG_INVALID16) {
+         /* Error out if there are additional tags (v1) */
+         return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
+      }
 #endif /* ! QCBOR_DISABLE_TAGS */
-
-   return QCBOR_SUCCESS;
+      return QCBOR_SUCCESS;
+   }
 }
 
 
@@ -2124,7 +2133,7 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
                                   UsefulBufC                  *pBigNumber,
                                   bool                        *pbIsNegative)
 {
-   bool            bBignumConformance;
+   bool  bBignumConformance;
 
    if(pMe->uLastError) {
       return;
@@ -2133,14 +2142,14 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
    if(pItem->uDataType == QCBOR_TYPE_INT64 ||
       pItem->uDataType == QCBOR_TYPE_UINT64 ||
       pItem->uDataType == QCBOR_TYPE_65BIT_NEG_INT) {
-     /* A major type 0/1 integer in place of a tagged bignum. This is
-      * the preferred serialization and is always accepted. */
+      /* A major type 0/1 integer in place of a tagged bignum. This is
+       * the preferred serialization and is always accepted. */
       pMe->uLastError = (uint8_t)QCBORDecode_Private_CheckBigNumberInteger(pMe,
                                                                            uTagRequirement,
                                                                            uOffset,
                                                                            pItem);
    } else {
-      /* Must be a bignum (error if not) */
+      /* Must be a bignum (an error if not) */
 
       const uint64_t *puTagsOfInterest = QCBORDecode_Private_BigNumberTagNumbers;
 
@@ -2244,8 +2253,6 @@ QCBORDecode_GetTBigNumberInMapSZ(QCBORDecodeContext          *pMe,
                                      pBigNumber,
                                      pbIsNegative);
 }
-
-
 
 
 
