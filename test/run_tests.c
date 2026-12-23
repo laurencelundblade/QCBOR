@@ -84,6 +84,7 @@ static test_entry s_tests[] = {
    TEST_ENTRY(BasicEncodeTest),
    TEST_ENTRY(NestedMapTest),
    TEST_ENTRY(BignumDecodeTest),
+   TEST_ENTRY(BignumTagTest),
 
 #ifndef QCBOR_DISABLE_TAGS
    TEST_ENTRY(TagNumberDecodeTest),

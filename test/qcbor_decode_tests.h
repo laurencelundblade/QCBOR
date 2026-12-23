@@ -189,6 +189,13 @@ int32_t BignumDecodeTest(void);
 
 
 /*
+ * Test tag number processing and the sign for big numbers, including
+ * borrowed content and preferred serialization.
+ */
+int32_t BignumTagTest(void);
+
+
+/*
  Test of mode where only string labels are allowed
  */
 int32_t StringDecoderModeFailTest(void);
