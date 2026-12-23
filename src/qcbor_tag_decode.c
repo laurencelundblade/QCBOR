@@ -245,6 +245,8 @@ QCBORDecode_GetNthTagOfLast(const QCBORDecodeContext *pMe, uint32_t uIndex)
  * ========================================================================= */
 
 
+#ifndef QCBOR_DISABLE_TAGS
+
 /* Return 1 if type is in uQCBORTypes, 0 if not */
 static int
 QCBORDecode_Private_CheckItemType(const QCBORItem  *pItem,
@@ -261,7 +263,6 @@ QCBORDecode_Private_CheckItemType(const QCBORItem  *pItem,
    return 0;
 }
 
-#ifndef QCBOR_DISABLE_TAGS
 
 /* Return 1 if inner tag number is in uTagNumbers */
 static int
@@ -313,8 +314,6 @@ QCBORDecode_Private_CheckForExtraTagNumbers(QCBORDecodeContext *pMe,
    return QCBOR_SUCCESS;
 }
 
-#endif /* ! QCBOR_DISABLE_TAGS */
-
 
 /* Check the tag numbers for tag content that an installed decoder has
  * already decoded. Its own tag number is gone from pItem, so this is
@@ -335,7 +334,6 @@ QCBORDecode_Private_CheckDecodedTag(QCBORDecodeContext          *pMe,
       return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
    }
 
-#ifndef QCBOR_DISABLE_TAGS
    if(pMe->uDecodeMode & QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS) {
       /* QCBOR v1 mode */
       if(!(uTagReqArg & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS)) {
@@ -349,18 +347,10 @@ QCBORDecode_Private_CheckDecodedTag(QCBORDecodeContext          *pMe,
          return QCBOR_ERR_UNPROCESSED_TAG_NUMBER;
       }
    }
-#else /* ! QCBOR_DISABLE_TAGS */
-   (void)pMe;
-   (void)pItem;
-   (void)uOffset;
-   (void)uTagNumbers;
-#endif /* ! QCBOR_DISABLE_TAGS */
 
    return QCBOR_SUCCESS;
 }
 
-
-#ifndef QCBOR_DISABLE_TAGS
 
 /* QCBOR v2 version of QCBORDecode_Private_CheckUndecodedTag().
  *
@@ -466,8 +456,6 @@ QCBORDecode_Private_CheckUndecodedTagV1(QCBORDecodeContext          *pMe,
    return QCBOR_SUCCESS;
 }
 
-#endif /* ! QCBOR_DISABLE_TAGS */
-
 
 /* Check the tag numbers for tag content that has not been decoded. On
  * success, *puTagNumber is the tag number to decode it as. For
@@ -481,7 +469,6 @@ QCBORDecode_Private_CheckUndecodedTag(QCBORDecodeContext          *pMe,
                                       const enum QCBORDecodeTagReq uTagReq,
                                       uint64_t                    *puTagNumber)
 {
-#ifndef QCBOR_DISABLE_TAGS
    if(pMe->uDecodeMode & QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS) {
       return QCBORDecode_Private_CheckUndecodedTagV1(pMe,
                                                      pItem,
@@ -496,22 +483,9 @@ QCBORDecode_Private_CheckUndecodedTag(QCBORDecodeContext          *pMe,
                                                      uTagReq,
                                                      puTagNumber);
    }
-
-#else /* ! QCBOR_DISABLE_TAGS */
-   (void)pMe;
-   (void)pItem;
-   (void)uOffset;
-
-   if(((int)uTagReq & ~QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) == QCBOR_TAG_REQUIREMENT_TAG) {
-      /* Tags are disabled and caller wants the tag checked */
-      return QCBOR_ERR_TAGS_DISABLED;
-   }
-
-   /* With tags disabled, all content is "borrowed" */
-   *puTagNumber = uTagNumbers[0];
-   return QCBOR_SUCCESS;
-#endif /* ! QCBOR_DISABLE_TAGS */
 }
+
+#endif /* ! QCBOR_DISABLE_TAGS */
 
 
 /**
@@ -698,6 +672,9 @@ QCBORDecode_Private_CheckUndecodedTag(QCBORDecodeContext          *pMe,
  * tag numbers fails before it gets here. All content is borrowed, so
  * @ref QCBOR_TAG_REQUIREMENT_TAG gives @ref QCBOR_ERR_TAGS_DISABLED.
  * Otherwise @c pfCB is called with the first entry in @c uTagNumbers.
+ *
+ * @ref QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS is ignored, even in v2,
+ * because there can't be any additional tags. This reduces code size.
  */
 void
 QCBORDecode_Private_ProcessTagItem(QCBORDecodeContext      *pMe,
@@ -709,21 +686,19 @@ QCBORDecode_Private_ProcessTagItem(QCBORDecodeContext      *pMe,
                                    size_t                   uOffset,
                                    QCBORItem               *pItem)
 {
-   QCBORError  uErr;
-   uint64_t    uTagNumber;
+   QCBORError uErr;
 
    if(pMe->uLastError != QCBOR_SUCCESS) {
       return;
    }
 
+#ifndef QCBOR_DISABLE_TAGS
    if((uTagReq & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) &&
       !(pMe->uDecodeMode & QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS)) {
       /* Additional tags are only for v1 mode */
       uErr = QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED;
-      goto Done;
-   }
 
-   if(QCBORDecode_Private_CheckItemType(pItem, uQCBORTypes)) {
+   } else if(QCBORDecode_Private_CheckItemType(pItem, uQCBORTypes)) {
       /* An installed decoder already decoded the tag content */
       uErr = QCBORDecode_Private_CheckDecodedTag(pMe,
                                                  pItem,
@@ -732,6 +707,8 @@ QCBORDecode_Private_ProcessTagItem(QCBORDecodeContext      *pMe,
                                                  uTagReq);
    } else {
       /* The tag content is not decoded yet */
+      uint64_t uTagNumber;
+
       uErr = QCBORDecode_Private_CheckUndecodedTag(pMe,
                                                    pItem,
                                                    uOffset,
@@ -743,7 +720,19 @@ QCBORDecode_Private_ProcessTagItem(QCBORDecodeContext      *pMe,
       }
    }
 
-Done:
+#else /* ! QCBOR_DISABLE_TAGS */
+   (void)uQCBORTypes;
+   (void)uOffset;
+
+   if(((int)uTagReq & ~QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) == QCBOR_TAG_REQUIREMENT_TAG) {
+      /* Tags are disabled and caller wants the tag checked */
+      uErr = QCBOR_ERR_TAGS_DISABLED;
+   } else {
+      /* With tags disabled, all content is "borrowed" */
+      uErr = (*pfCB)(pMe, pCBCtx, uTagNumbers[0], pItem);
+   }
+#endif /* ! QCBOR_DISABLE_TAGS */
+
    pMe->uLastError = (uint8_t)uErr;
 }
 

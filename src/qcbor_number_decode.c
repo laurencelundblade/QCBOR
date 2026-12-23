@@ -2098,6 +2098,7 @@ QCBORDecode_Private_CheckBigNumberInteger(QCBORDecodeContext          *pMe,
                                           const size_t                 uOffset,
                                           QCBORItem                   *pItem)
 {
+#ifndef QCBOR_DISABLE_TAGS
    if(!(pMe->uDecodeMode & QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS)) {
       /* v2 tag processing mode */
       if(uTagReq & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) {
@@ -2109,7 +2110,6 @@ QCBORDecode_Private_CheckBigNumberInteger(QCBORDecodeContext          *pMe,
 
    } else {
       /* QCBOR v1 mode */
-#ifndef QCBOR_DISABLE_TAGS
       if(uTagReq & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) {
          /* v1 caller doesn't care about additional tags */
          return QCBOR_SUCCESS;
@@ -2118,9 +2118,18 @@ QCBORDecode_Private_CheckBigNumberInteger(QCBORDecodeContext          *pMe,
          /* Error out if there are additional tags (v1) */
          return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
       }
-#endif /* ! QCBOR_DISABLE_TAGS */
       return QCBOR_SUCCESS;
    }
+
+#else /* ! QCBOR_DISABLE_TAGS */
+   /* There can't be any tag numbers when tags are disabled */
+   (void)pMe;
+   (void)uTagReq;
+   (void)uOffset;
+   (void)pItem;
+
+   return QCBOR_SUCCESS;
+#endif /* ! QCBOR_DISABLE_TAGS */
 }
 
 
