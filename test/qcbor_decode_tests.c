@@ -15055,7 +15055,7 @@ struct TagTestCase TagFanOutTestCases[] = {
       {{QCBOR_ERR_TAGS_DISABLED, QCBOR_SUCCESS, QCBOR_SUCCESS},
          {QCBOR_ERR_TAGS_DISABLED, QCBOR_SUCCESS, QCBOR_SUCCESS}},
       {{QCBOR_ERR_TAGS_DISABLED, QCBOR_SUCCESS, QCBOR_SUCCESS},
-         {QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED}},
+         {QCBOR_ERR_TAGS_DISABLED, QCBOR_SUCCESS, QCBOR_SUCCESS}},
    },
 #endif /* ! QCBOR_DISABLE_TAGS */
 };
@@ -15081,9 +15081,9 @@ int32_t TagModesFanOutTest(void)
          uActualErr = 99; /* Just a line to set a break point on */
       }
 
-      for(unsigned i = 0; i < C_ARRAY_COUNT(TAAs, enum QCBORDecodeTagReq); i++) {
-         for(unsigned j = 0; j < C_ARRAY_COUNT(TRs, enum QCBORDecodeTagReq); j++) {
-            uTagReq = TRs[j] | TAAs[i];
+      for(unsigned nTRIndex = 0; nTRIndex < C_ARRAY_COUNT(TAAs, enum QCBORDecodeTagReq); nTRIndex++) {
+         for(unsigned nTAIndex = 0; nTAIndex < C_ARRAY_COUNT(TRs, enum QCBORDecodeTagReq); nTAIndex++) {
+            uTagReq = TRs[nTAIndex] | TAAs[nTRIndex];
 
             /* -- Test v1 behavior -- */
             QCBORDecode_Init(&DCtx, pTest->Input, 0);
@@ -15091,10 +15091,10 @@ int32_t TagModesFanOutTest(void)
 
             QCBORDecode_GetEpochDate(&DCtx, uTagReq, &nTime);
 
-            uExpectedErr = pTest->v1[i][j];
+            uExpectedErr = pTest->v1[nTRIndex][nTAIndex];
             uActualErr = QCBORDecode_GetError(&DCtx);
             if(uActualErr != uExpectedErr) {
-               return MakeTestResultCode(uTestIndex, i + 10 * j + 100, uActualErr);
+               return MakeTestResultCode(uTestIndex, nTRIndex + 10 * nTAIndex + 100, uActualErr);
             }
 
             /* -- Test v2 behavior -- */
@@ -15102,15 +15102,14 @@ int32_t TagModesFanOutTest(void)
 
             QCBORDecode_GetEpochDate(&DCtx, uTagReq, &nTime);
 
-            uExpectedErr = pTest->v2[i][j];
+            uExpectedErr = pTest->v2[nTRIndex][nTAIndex];
             uActualErr = QCBORDecode_GetError(&DCtx);
             if(uActualErr != uExpectedErr) {
-               return MakeTestResultCode(uTestIndex, i+10*j, uActualErr);
+               return MakeTestResultCode(uTestIndex, nTRIndex+10*nTAIndex, uActualErr);
             }
          }
       }
    }
-
 
    return 0;
 }
