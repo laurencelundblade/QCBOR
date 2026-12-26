@@ -5204,6 +5204,44 @@ static struct BignumDecodeTest BignumDecodeTests[] = {
       QCBOR_SUCCESS,
       {"\x01\x00\x00\x00\x00\x00\x00\x00\x00", 9},
       false
+   },
+   {
+      "Preferred -256, offset of one carries into a new byte",
+      {"\x38\xff", 2},
+      QCBOR_SUCCESS,
+      {"\x01\x00", 2},
+      true
+   },
+   {
+      "Bignum -512, carry stops before the first byte",
+      {"\xc3\x42\x01\xff", 4},
+      QCBOR_SUCCESS,
+      {"\x02\x00", 2},
+      true
+   },
+   {
+      "Preferred 2^63, one too large for int64_t",
+      {"\x1B\x80\x00\x00\x00\x00\x00\x00\x00", 9},
+      QCBOR_SUCCESS,
+      {"\x80\x00\x00\x00\x00\x00\x00\x00", 8},
+      false
+   },
+   {
+      "Preferred -(2^63) - 1, one too negative for int64_t",
+      {"\x3B\x80\x00\x00\x00\x00\x00\x00\x00", 9},
+      QCBOR_SUCCESS,
+      {"\x80\x00\x00\x00\x00\x00\x00\x01", 8},
+      true
+   },
+   {
+      "32-byte bignum",
+      {"\xC2\x58\x20"
+       "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"
+       "\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x20", 35},
+      QCBOR_SUCCESS,
+      {"\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"
+       "\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x20", 32},
+      false
    }
 };
 
@@ -5344,6 +5382,29 @@ int32_t BignumDecodeTest(void)
          return MakeTestResultCode(uTestIndex, 5, uErr);
       }
 
+      /* A buffer of exactly the size needed */
+      uErr = QCBORDecode_ProcessBigNumber(Item,
+                                          false,
+                                          (UsefulBuf){BignumBuf.ptr, pTest->ExpectedBigNum.len},
+                                          &ResultBigNum,
+                                          &bIsNeg);
+      if(uErr != QCBOR_SUCCESS) {
+         return MakeTestResultCode(uTestIndex, 13, uErr);
+      }
+      if(UsefulBuf_Compare(ResultBigNum, pTest->ExpectedBigNum)) {
+         return MakeTestResultCode(uTestIndex, 14, 0);
+      }
+
+      /* A buffer that is one byte too small */
+      uErr = QCBORDecode_ProcessBigNumber(Item,
+                                          false,
+                                          (UsefulBuf){BignumBuf.ptr, pTest->ExpectedBigNum.len - 1},
+                                          &ResultBigNum,
+                                          &bIsNeg);
+      if(uErr != QCBOR_ERR_BUFFER_TOO_SMALL) {
+         return MakeTestResultCode(uTestIndex, 15, uErr);
+      }
+
       /* Test 2, QCBORDecode_GetTBigNumber() */
       QCBORDecode_Init(&DCtx, pTest->Encoded, 0);
       QCBORDecode_CompatibilityV1(&DCtx);
@@ -5359,6 +5420,22 @@ int32_t BignumDecodeTest(void)
 
       if(bIsNeg != pTest->bExpectedSign) {
          return MakeTestResultCode(uTestIndex, 8, 0);
+      }
+
+      /* Test 3, QCBORDecode_GetTBigNumber(), no v1 compat */
+      QCBORDecode_Init(&DCtx, pTest->Encoded, 0);
+      QCBORDecode_GetTBigNumber(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, BignumBuf,  &ResultBigNum, &bIsNeg);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS) {
+         return MakeTestResultCode(uTestIndex, 10, uErr);
+      }
+
+      if(UsefulBuf_Compare(ResultBigNum, pTest->ExpectedBigNum)) {
+         return MakeTestResultCode(uTestIndex, 11, 0);
+      }
+
+      if(bIsNeg != pTest->bExpectedSign) {
+         return MakeTestResultCode(uTestIndex, 12, 0);
       }
    }
 
@@ -5393,6 +5470,450 @@ int32_t BignumDecodeTest(void)
 
    return 0;
 }
+
+
+/* The four ways tag decoding can be configured. The mode, v1 or v2, is
+ * independent of whether tag content decoders are installed. */
+enum TagTestConfig {
+   TAG_CONFIG_V2             = 0, /* The default for QCBOR v2 */
+   TAG_CONFIG_V2_DECODERS    = 1,
+   TAG_CONFIG_V1_COMPAT      = 2, /* v1 mode always with decoders */
+   TAG_CONFIG_V1_NO_DECODERS = 3,
+   TAG_CONFIG_COUNT          = 4
+};
+
+static void
+TagTestInit(QCBORDecodeContext *pDCtx, const UsefulBufC Input, const int nConfig)
+{
+   QCBORDecode_Init(pDCtx,
+                    Input,
+                    nConfig == TAG_CONFIG_V1_NO_DECODERS ?
+                       QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS :
+                       QCBOR_DECODE_MODE_NORMAL);
+
+   if(nConfig == TAG_CONFIG_V1_COMPAT) {
+      QCBORDecode_CompatibilityV1(pDCtx);
+   }
+#ifndef QCBOR_DISABLE_TAGS
+   if(nConfig == TAG_CONFIG_V2_DECODERS) {
+      QCBORDecode_InstallTagDecoders(pDCtx, QCBORDecode_TagDecoderTablev1, NULL);
+   }
+#endif /* ! QCBOR_DISABLE_TAGS */
+}
+
+
+/* Fans out the ways a big number can be encoded: tagged, borrowed (no
+ * tag number) and as an integer (preferred serialization), against the
+ * tag requirement, the input value of *pbIsNegative and the four
+ * configurations. This is for tag processing and the sign. See
+ * BignumDecodeTest() for testing lots of values. */
+struct BignumTagTestCase {
+   const char *szDescription;
+   UsefulBufC  Input;
+   int         nTagReq;
+   bool        bNegativeIn;  /* Value of *pbIsNegative before the call */
+   QCBORError  uErr[TAG_CONFIG_COUNT];
+   bool        bNegativeOut; /* This and the next only checked on success */
+   UsefulBufC  BigNumber;
+};
+
+#define BNT_BARE  "\x49\x01\x00\x00\x00\x00\x00\x00\x00\x00"
+#define BNT_TAG   QCBOR_TAG_REQUIREMENT_TAG
+#define BNT_NOT   QCBOR_TAG_REQUIREMENT_NOT_A_TAG
+#define BNT_OPT   QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG
+#define BNT_ADDL  QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS
+
+/* The same result for all configurations */
+#define BNT_ALL(uErr) {uErr, uErr, uErr, uErr}
+
+/* A negative big number is -1 - n, so it is one more than the bytes encoded. */
+#define BNT_POS false, {"\x01\x00\x00\x00\x00\x00\x00\x00\x00", 9}
+#define BNT_NEG true,  {"\x01\x00\x00\x00\x00\x00\x00\x00\x01", 9}
+#define BNT_NONE false, {NULL, 0}
+
+static const struct BignumTagTestCase BignumTagTestCases[] = {
+   /* Borrowed content. The sign is what the caller says it is. */
+   {"borrowed negative, not a tag",
+      {BNT_BARE, 10}, BNT_NOT, true,  BNT_ALL(QCBOR_SUCCESS), BNT_NEG},
+   {"borrowed positive, not a tag",
+      {BNT_BARE, 10}, BNT_NOT, false, BNT_ALL(QCBOR_SUCCESS), BNT_POS},
+   {"borrowed negative, optional tag",
+      {BNT_BARE, 10}, BNT_OPT, true,  BNT_ALL(QCBOR_SUCCESS), BNT_NEG},
+   {"borrowed positive, optional tag",
+      {BNT_BARE, 10}, BNT_OPT, false, BNT_ALL(QCBOR_SUCCESS), BNT_POS},
+   {"borrowed, but tag required",
+      {BNT_BARE, 10}, BNT_TAG, true,
+#ifndef QCBOR_DISABLE_TAGS
+      BNT_ALL(QCBOR_ERR_MISSING_TAG_NUMBER),
+#else
+      BNT_ALL(QCBOR_ERR_TAGS_DISABLED),
+#endif /* ! QCBOR_DISABLE_TAGS */
+      BNT_NONE},
+   {"borrowed, wrong type",
+      {"\x61\x61", 2}, BNT_NOT, true, BNT_ALL(QCBOR_ERR_UNRECOVERABLE_TAG_CONTENT), BNT_NONE},
+
+   /* Integers are OK for any tag requirement. The sign is always from
+    * the integer, so the input sign is always the wrong one here. */
+   {"5, tag required",
+      {"\x05", 1}, BNT_TAG, true,  BNT_ALL(QCBOR_SUCCESS), false, {"\x05", 1}},
+   {"5, not a tag",
+      {"\x05", 1}, BNT_NOT, true,  BNT_ALL(QCBOR_SUCCESS), false, {"\x05", 1}},
+   {"5, optional tag",
+      {"\x05", 1}, BNT_OPT, true,  BNT_ALL(QCBOR_SUCCESS), false, {"\x05", 1}},
+   {"-1, not a tag",
+      {"\x20", 1}, BNT_NOT, false, BNT_ALL(QCBOR_SUCCESS), true,  {"\x01", 1}},
+   {"2^64 - 1 (UINT64), not a tag",
+      {"\x1b\xff\xff\xff\xff\xff\xff\xff\xff", 9}, BNT_NOT, true,
+      BNT_ALL(QCBOR_SUCCESS), false, {"\xff\xff\xff\xff\xff\xff\xff\xff", 8}},
+   {"-2^64 (65BIT_NEG_INT), not a tag",
+      {"\x3b\xff\xff\xff\xff\xff\xff\xff\xff", 9}, BNT_NOT, false,
+      BNT_ALL(QCBOR_SUCCESS), true, {"\x01\x00\x00\x00\x00\x00\x00\x00\x00", 9}},
+
+#ifndef QCBOR_DISABLE_TAGS
+   /* Tagged. The sign is always from the tag number, so the input sign
+    * is always the wrong one here. */
+   {"tag 2, tag required",
+      {"\xc2" BNT_BARE, 11}, BNT_TAG, true,  BNT_ALL(QCBOR_SUCCESS), BNT_POS},
+   {"tag 3, tag required",
+      {"\xc3" BNT_BARE, 11}, BNT_TAG, false, BNT_ALL(QCBOR_SUCCESS), BNT_NEG},
+   {"tag 2, optional tag",
+      {"\xc2" BNT_BARE, 11}, BNT_OPT, true,  BNT_ALL(QCBOR_SUCCESS), BNT_POS},
+   {"tag 3, optional tag",
+      {"\xc3" BNT_BARE, 11}, BNT_OPT, false, BNT_ALL(QCBOR_SUCCESS), BNT_NEG},
+   {"tag 2, but not a tag required",
+      {"\xc2" BNT_BARE, 11}, BNT_NOT, true,  BNT_ALL(QCBOR_ERR_UNEXPECTED_TAG_NUMBER), BNT_NONE},
+   {"tag 3, but not a tag required",
+      {"\xc3" BNT_BARE, 11}, BNT_NOT, false, BNT_ALL(QCBOR_ERR_UNEXPECTED_TAG_NUMBER), BNT_NONE},
+   {"tag 3, wrong type",
+      {"\xc3\x61\x61", 3}, BNT_TAG, false, BNT_ALL(QCBOR_ERR_UNRECOVERABLE_TAG_CONTENT), BNT_NONE},
+
+   /* Additional tag numbers */
+   {"255(3(bstr))",
+      {"\xd8\xff\xc3" BNT_BARE, 13}, BNT_OPT, false,
+      {QCBOR_ERR_UNEXPECTED_TAG_NUMBER, QCBOR_ERR_UNPROCESSED_TAG_NUMBER,
+       QCBOR_ERR_UNEXPECTED_TAG_NUMBER, QCBOR_ERR_UNEXPECTED_TAG_NUMBER},
+      BNT_NONE},
+   {"255(3(bstr)), additional allowed",
+      {"\xd8\xff\xc3" BNT_BARE, 13}, BNT_OPT | BNT_ADDL, false,
+      {QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED,
+       QCBOR_SUCCESS, QCBOR_SUCCESS},
+      BNT_NEG},
+   {"3(255(bstr))",
+      {"\xc3\xd8\xff" BNT_BARE, 13}, BNT_OPT, false,
+      {QCBOR_ERR_UNPROCESSED_TAG_NUMBER, QCBOR_ERR_UNPROCESSED_TAG_NUMBER,
+       QCBOR_ERR_UNEXPECTED_TAG_NUMBER, QCBOR_ERR_UNEXPECTED_TAG_NUMBER},
+      BNT_NONE},
+   {"255(bstr), borrowed negative, additional allowed",
+      {"\xd8\xff" BNT_BARE, 12}, BNT_NOT | BNT_ADDL, true,
+      {QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED,
+       QCBOR_SUCCESS, QCBOR_SUCCESS},
+      BNT_NEG},
+   {"borrowed negative, additional allowed",
+      {BNT_BARE, 10}, BNT_NOT | BNT_ADDL, true,
+      {QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED,
+       QCBOR_SUCCESS, QCBOR_SUCCESS},
+      BNT_NEG},
+
+   /* Tag numbers on integers. This is an additional tag, or invalid
+    * content for tag 2, never a big number. */
+   {"255(5)",
+      {"\xd8\xff\x05", 3}, BNT_OPT, true,
+      {QCBOR_ERR_UNPROCESSED_TAG_NUMBER, QCBOR_ERR_UNPROCESSED_TAG_NUMBER,
+       QCBOR_ERR_UNEXPECTED_TAG_NUMBER, QCBOR_ERR_UNEXPECTED_TAG_NUMBER},
+      BNT_NONE},
+   {"255(5), additional allowed",
+      {"\xd8\xff\x05", 3}, BNT_OPT | BNT_ADDL, true,
+      {QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED,
+       QCBOR_SUCCESS, QCBOR_SUCCESS},
+      false, {"\x05", 1}},
+   {"5, additional allowed",
+      {"\x05", 1}, BNT_TAG | BNT_ADDL, true,
+      {QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED,
+       QCBOR_SUCCESS, QCBOR_SUCCESS},
+      false, {"\x05", 1}},
+   {"2(5)",
+      {"\xc2\x05", 2}, BNT_OPT, true,
+      {QCBOR_ERR_UNPROCESSED_TAG_NUMBER, QCBOR_ERR_UNRECOVERABLE_TAG_CONTENT,
+       QCBOR_ERR_UNRECOVERABLE_TAG_CONTENT, QCBOR_ERR_UNEXPECTED_TAG_NUMBER},
+      BNT_NONE},
+#endif /* ! QCBOR_DISABLE_TAGS */
+};
+
+
+int32_t BignumTagTest(void)
+{
+   const struct BignumTagTestCase *pTest;
+   const uint32_t      uTestCount = (uint32_t)C_ARRAY_COUNT(BignumTagTestCases, struct BignumTagTestCase);
+   uint32_t            uTestIndex;
+   uint32_t            uSubTest;
+   int                 nConfig;
+   int                 nInMap;
+   QCBORDecodeContext  DCtx;
+   QCBORError          uErr;
+   UsefulBufC          BigNumber;
+   UsefulBufC          Input;
+   UsefulOutBuf        UOB;
+   bool                bIsNegative;
+   enum QCBORDecodeTagReq uTagReq;
+   UsefulBuf_MAKE_STACK_UB(BigNumberBuf, 20);
+   UsefulBuf_MAKE_STACK_UB(InputBuf, 20);
+
+   for(uTestIndex = 0; uTestIndex < uTestCount; uTestIndex++) {
+      pTest   = &BignumTagTestCases[uTestIndex];
+      uTagReq = (enum QCBORDecodeTagReq)pTest->nTagReq;
+
+      for(nConfig = 0; nConfig < TAG_CONFIG_COUNT; nConfig++) {
+         for(nInMap = 0; nInMap < 2; nInMap++) {
+            uSubTest    = (uint32_t)(nConfig * 100 + nInMap * 10);
+            BigNumber   = NULLUsefulBufC;
+            bIsNegative = pTest->bNegativeIn;
+
+            if(nInMap) {
+               /* The same thing, but as the value of label 1 in a map */
+               UsefulOutBuf_Init(&UOB, InputBuf);
+               UsefulOutBuf_AppendData(&UOB, "\xa1\x01", 2);
+               UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+               Input = UsefulOutBuf_OutUBuf(&UOB);
+
+               TagTestInit(&DCtx, Input, nConfig);
+               QCBORDecode_EnterMap(&DCtx, NULL);
+               QCBORDecode_GetTBigNumberInMapN(&DCtx, 1, uTagReq, BigNumberBuf, &BigNumber, &bIsNegative);
+            } else {
+               TagTestInit(&DCtx, pTest->Input, nConfig);
+               QCBORDecode_GetTBigNumber(&DCtx, uTagReq, BigNumberBuf, &BigNumber, &bIsNegative);
+            }
+
+            uErr = QCBORDecode_GetError(&DCtx);
+            if(uErr != pTest->uErr[nConfig]) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 1, uErr);
+            }
+            if(uErr != QCBOR_SUCCESS) {
+               continue;
+            }
+            if(bIsNegative != pTest->bNegativeOut) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 2, uErr);
+            }
+            if(UsefulBuf_Compare(BigNumber, pTest->BigNumber)) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 3, uErr);
+            }
+         }
+      }
+   }
+
+   /* QCBORDecode_GetTBigNumberRaw() doesn't do the offset of one for
+    * negative numbers, and doesn't do integers. */
+   for(nConfig = 0; nConfig < TAG_CONFIG_COUNT; nConfig++) {
+      uSubTest = (uint32_t)(nConfig * 100);
+
+#ifndef QCBOR_DISABLE_TAGS
+      bIsNegative = false;
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\xc3\x49\x01\x02\x03\x04\x05\x06\x07\x08\x09"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS ||
+         !bIsNegative ||
+         UsefulBuf_Compare(BigNumber, UsefulBuf_FROM_SZ_LITERAL("\x01\x02\x03\x04\x05\x06\x07\x08\x09"))) {
+         return MakeTestResultCode(1000, uSubTest + 1, uErr);
+      }
+
+      bIsNegative = true;
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\xc2\x49\x01\x02\x03\x04\x05\x06\x07\x08\x09"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS ||
+         bIsNegative ||
+         UsefulBuf_Compare(BigNumber, UsefulBuf_FROM_SZ_LITERAL("\x01\x02\x03\x04\x05\x06\x07\x08\x09"))) {
+         return MakeTestResultCode(1000, uSubTest + 2, uErr);
+      }
+#endif /* ! QCBOR_DISABLE_TAGS */
+
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\x49\x01\x02\x03\x04\x05\x06\x07\x08\x09"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_NOT_A_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS ||
+         UsefulBuf_Compare(BigNumber, UsefulBuf_FROM_SZ_LITERAL("\x01\x02\x03\x04\x05\x06\x07\x08\x09"))) {
+         return MakeTestResultCode(1000, uSubTest + 3, uErr);
+      }
+
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\x05"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr == QCBOR_SUCCESS) {
+         return MakeTestResultCode(1000, uSubTest + 4, uErr);
+      }
+   }
+
+   return 0;
+}
+
+
+#ifndef QCBOR_DISABLE_TAGS
+
+/* In QCBOR v2 the caller can consume tag numbers before decoding an item
+ * with a function that takes a tag requirement. Tag numbers that have
+ * been consumed no longer count. All others still do. This isn't for v1
+ * mode where the caller doesn't consume tag numbers.
+ *
+ * The arrays of two are indexed by TAG_CONFIG_V2, no tag decoders
+ * installed, and TAG_CONFIG_V2_DECODERS. */
+struct TagConsumeTestCase {
+   const char            *szDescription;
+   UsefulBufC             Input;
+   int                    nConsume;      /* Number of tag numbers to consume */
+   uint64_t               uTagNumber[2]; /* Expected last tag number consumed */
+   bool                   bBigNumber;    /* Get a big number, not an epoch date */
+   enum QCBORDecodeTagReq uTagReq;
+   QCBORError             uErr[2];
+};
+
+static const struct TagConsumeTestCase TagConsumeTestCases[] = {
+   {"255(1(3)), consume 255",
+      {"\xd8\xff\xc1\x03", 4}, 1, {255, 255},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_SUCCESS, QCBOR_SUCCESS}},
+
+   {"255(3), consume 255, tag required",
+      {"\xd8\xff\x03", 3}, 1, {255, 255},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_ERR_MISSING_TAG_NUMBER, QCBOR_ERR_MISSING_TAG_NUMBER}},
+
+   {"255(3), consume 255, borrowed content",
+      {"\xd8\xff\x03", 3}, 1, {255, 255},
+      false, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      {QCBOR_SUCCESS, QCBOR_SUCCESS}},
+
+   {"255(254(1(3))), consume only 255",
+      {"\xd8\xff\xd8\xfe\xc1\x03", 6}, 1, {255, 255},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_ERR_UNEXPECTED_TAG_NUMBER, QCBOR_ERR_UNPROCESSED_TAG_NUMBER}},
+
+   {"255(254(1(3))), consume 255 and 254",
+      {"\xd8\xff\xd8\xfe\xc1\x03", 6}, 2, {254, 254},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_SUCCESS, QCBOR_SUCCESS}},
+
+   /* Without decoders, consuming the 1 leaves borrowed content. With
+    * them, the decoder has already processed the 1, so there is nothing
+    * left to consume. */
+   {"1(3), consume 1",
+      {"\xc1\x03", 2}, 1, {1, CBOR_TAG_INVALID64},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_ERR_MISSING_TAG_NUMBER, QCBOR_SUCCESS}},
+   
+   {"1(3), consume 1, not a tag",
+      {"\xc1\x03", 2}, 1, {1, CBOR_TAG_INVALID64},
+      false, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      {QCBOR_SUCCESS, QCBOR_ERR_UNEXPECTED_TAG_NUMBER}},
+
+   /* Integers for big numbers have their own check for tag numbers */
+   {"255(5) as a big number, consume 255",
+      {"\xd8\xff\x05", 3}, 1, {255, 255},
+      true, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_SUCCESS, QCBOR_SUCCESS}},
+
+   {"255(254(5)) as a big number, consume only 255",
+      {"\xd8\xff\xd8\xfe\x05", 5}, 1, {255, 255},
+      true, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_ERR_UNPROCESSED_TAG_NUMBER, QCBOR_ERR_UNPROCESSED_TAG_NUMBER}},
+};
+
+
+int32_t TagConsumeTest(void)
+{
+   const struct TagConsumeTestCase *pTest;
+   const uint32_t     uTestCount = (uint32_t)C_ARRAY_COUNT(TagConsumeTestCases, struct TagConsumeTestCase);
+   uint32_t           uTestIndex;
+   uint32_t           uSubTest;
+   int                nConfig;
+   int                nInMap;
+   int                i;
+   QCBORDecodeContext DCtx;
+   QCBORError         uErr;
+   UsefulOutBuf       UOB;
+   UsefulBufC         BigNumber;
+   uint64_t           uTagNumber;
+   int64_t            nTime;
+   bool               bIsNegative;
+   UsefulBuf_MAKE_STACK_UB(BigNumberBuf, 20);
+   UsefulBuf_MAKE_STACK_UB(InputBuf, 20);
+
+   for(uTestIndex = 0; uTestIndex < uTestCount; uTestIndex++) {
+      pTest = &TagConsumeTestCases[uTestIndex];
+
+      if(uTestIndex == 5) {
+         uErr = 99; // For break point
+      }
+
+      for(nConfig = TAG_CONFIG_V2; nConfig <= TAG_CONFIG_V2_DECODERS; nConfig++) {
+         for(nInMap = 0; nInMap < 2; nInMap++) {
+            uSubTest   = (uint32_t)(nConfig * 100 + nInMap * 10);
+            uTagNumber = 0;
+            nTime      = 0;
+
+            if(nInMap) {
+               /* The same thing, but as the value of label 1 in a map */
+               UsefulOutBuf_Init(&UOB, InputBuf);
+               UsefulOutBuf_AppendData(&UOB, "\xa1\x01", 2);
+               UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+               TagTestInit(&DCtx, UsefulOutBuf_OutUBuf(&UOB), nConfig);
+               QCBORDecode_EnterMap(&DCtx, NULL);
+               for(i = 0; i < pTest->nConsume; i++) {
+                  QCBORDecode_GetNextTagNumberInMapN(&DCtx, 1, &uTagNumber);
+               }
+               if(pTest->bBigNumber) {
+                  QCBORDecode_GetTBigNumberInMapN(&DCtx, 1, pTest->uTagReq, BigNumberBuf, &BigNumber, &bIsNegative);
+               } else {
+                  QCBORDecode_GetTEpochDateInMapN(&DCtx, 1, pTest->uTagReq, &nTime);
+               }
+            } else {
+               TagTestInit(&DCtx, pTest->Input, nConfig);
+               for(i = 0; i < pTest->nConsume; i++) {
+                  QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+               }
+               if(pTest->bBigNumber) {
+                  QCBORDecode_GetTBigNumber(&DCtx, pTest->uTagReq, BigNumberBuf, &BigNumber, &bIsNegative);
+               } else {
+                  QCBORDecode_GetTEpochDate(&DCtx, pTest->uTagReq, &nTime);
+               }
+            }
+
+            uErr = QCBORDecode_GetError(&DCtx);
+            if(uTagNumber != pTest->uTagNumber[nConfig]) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 1, uErr);
+            }
+            if(uErr != pTest->uErr[nConfig]) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 2, uErr);
+            }
+            if(uErr == QCBOR_SUCCESS && !pTest->bBigNumber && nTime != 3) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 3, uErr);
+            }
+         }
+      }
+   }
+
+   /* Consuming a tag number on one item must not affect the next item.
+    * This is [255(1(3)), 255(1(4))] with only the first 255 consumed. */
+   for(nConfig = TAG_CONFIG_V2; nConfig <= TAG_CONFIG_V2_DECODERS; nConfig++) {
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\x82\xd8\xff\xc1\x03\xd8\xff\xc1\x04"), nConfig);
+      QCBORDecode_EnterArray(&DCtx, NULL);
+      QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+      QCBORDecode_GetTEpochDate(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, &nTime);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS) {
+         return MakeTestResultCode(100, (uint32_t)nConfig * 10 + 1, uErr);
+      }
+      QCBORDecode_GetTEpochDate(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, &nTime);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != (nConfig == TAG_CONFIG_V2 ? QCBOR_ERR_UNEXPECTED_TAG_NUMBER :
+                                             QCBOR_ERR_UNPROCESSED_TAG_NUMBER)) {
+         return MakeTestResultCode(100, (uint32_t)nConfig * 10 + 2, uErr);
+      }
+   }
+
+   return 0;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS */
 
 
 static int32_t CheckItemWithIntLabel(QCBORDecodeContext *pCtx,
@@ -11410,6 +11931,153 @@ static const uint8_t spPrecedingTag[] = {
 
 
 
+#ifndef QCBOR_DISABLE_TAGS
+
+/* Fans out the tag number on bstr-wrapped CBOR against the tag
+ * requirement. The result must be the same in v1 and v2 modes, and
+ * whether or not an installed tag decoder has already processed the tag
+ * number. See EnterBstrTest() for nesting and bad wrapped CBOR.
+ *
+ * The wrapped CBOR is always the integer 5. */
+struct EnterBstrTagTestCase {
+   const char            *szDescription;
+   UsefulBufC             Input;
+   enum QCBORDecodeTagReq uTagReq;
+   QCBORError             uErr;
+};
+
+static const struct EnterBstrTagTestCase EnterBstrTagTestCases[] = {
+   {"tag 24, CBOR, tag required",
+      {"\xd8\x18\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_TAG,
+      QCBOR_SUCCESS},
+   {"tag 24, CBOR, not a tag",
+      {"\xd8\x18\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      QCBOR_ERR_UNEXPECTED_TAG_NUMBER},
+   {"tag 24, CBOR, optional tag",
+      {"\xd8\x18\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG,
+      QCBOR_SUCCESS},
+
+   {"tag 63, CBOR sequence, tag required",
+      {"\xd8\x3f\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_TAG,
+      QCBOR_SUCCESS},
+   {"tag 63, CBOR sequence, not a tag",
+      {"\xd8\x3f\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      QCBOR_ERR_UNEXPECTED_TAG_NUMBER},
+   {"tag 63, CBOR sequence, optional tag",
+      {"\xd8\x3f\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG,
+      QCBOR_SUCCESS},
+
+   {"borrowed content, tag required",
+      {"\x41\x05", 2}, QCBOR_TAG_REQUIREMENT_TAG,
+      QCBOR_ERR_MISSING_TAG_NUMBER},
+   {"borrowed content, not a tag",
+      {"\x41\x05", 2}, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      QCBOR_SUCCESS},
+   {"borrowed content, optional tag",
+      {"\x41\x05", 2}, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG,
+      QCBOR_SUCCESS},
+};
+
+
+static int32_t EnterBstrTagTest(void)
+{
+   const struct EnterBstrTagTestCase *pTest;
+   const uint32_t     uTestCount = (uint32_t)C_ARRAY_COUNT(EnterBstrTagTestCases, struct EnterBstrTagTestCase);
+   uint32_t           uTestIndex;
+   uint32_t           uSubTest;
+   int                nConfig;
+   int                nPlace;
+   QCBORDecodeContext DCtx;
+   QCBORError         uErr;
+   UsefulOutBuf       UOB;
+   UsefulBufC         Bstr;
+   int64_t            nInside;
+   int64_t            nAfter;
+   UsefulBuf_MAKE_STACK_UB(InputBuf, 20);
+
+   for(uTestIndex = 0; uTestIndex < uTestCount; uTestIndex++) {
+      pTest = &EnterBstrTagTestCases[uTestIndex];
+
+      for(nConfig = 0; nConfig < TAG_CONFIG_COUNT; nConfig++) {
+         for(nPlace = 0; nPlace < 3; nPlace++) {
+            uSubTest = (uint32_t)(nConfig * 100 + nPlace * 10);
+            Bstr     = NULLUsefulBufC;
+            nInside  = 0;
+            nAfter   = 0;
+
+            /* There's always a 6 after the wrapped CBOR. If the byte
+             * string isn't entered, the 6 is what is decoded, not the 5. */
+            UsefulOutBuf_Init(&UOB, InputBuf);
+            switch(nPlace) {
+               case 0: /* In an array: [wrapped, 6] */
+                  UsefulOutBuf_AppendData(&UOB, "\x82", 1);
+                  UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+                  UsefulOutBuf_AppendData(&UOB, "\x06", 1);
+                  TagTestInit(&DCtx, UsefulOutBuf_OutUBuf(&UOB), nConfig);
+                  QCBORDecode_EnterArray(&DCtx, NULL);
+                  QCBORDecode_EnterBstrWrapped(&DCtx, pTest->uTagReq, &Bstr);
+                  break;
+
+               case 1: /* In a map with an integer label: {1: wrapped, 2: 6} */
+                  UsefulOutBuf_AppendData(&UOB, "\xa2\x01", 2);
+                  UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+                  UsefulOutBuf_AppendData(&UOB, "\x02\x06", 2);
+                  TagTestInit(&DCtx, UsefulOutBuf_OutUBuf(&UOB), nConfig);
+                  QCBORDecode_EnterMap(&DCtx, NULL);
+                  QCBORDecode_EnterBstrWrappedFromMapN(&DCtx, 1, pTest->uTagReq, &Bstr);
+                  break;
+
+               case 2: /* In a map with a string label: {"a": wrapped, 2: 6} */
+#ifndef QCBOR_DISABLE_NON_INTEGER_LABELS
+                  UsefulOutBuf_AppendData(&UOB, "\xa2\x61\x61", 3);
+                  UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+                  UsefulOutBuf_AppendData(&UOB, "\x02\x06", 2);
+                  TagTestInit(&DCtx, UsefulOutBuf_OutUBuf(&UOB), nConfig);
+                  QCBORDecode_EnterMap(&DCtx, NULL);
+                  QCBORDecode_EnterBstrWrappedFromMapSZ(&DCtx, "a", pTest->uTagReq, &Bstr);
+                  break;
+#else
+                  continue;
+#endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
+            }
+
+            uErr = QCBORDecode_GetError(&DCtx);
+            if(uErr != pTest->uErr) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 1, uErr);
+            }
+            if(uErr != QCBOR_SUCCESS) {
+               continue;
+            }
+
+            QCBORDecode_GetInt64(&DCtx, &nInside);
+            QCBORDecode_ExitBstrWrapped(&DCtx);
+            if(nPlace == 0) {
+               QCBORDecode_GetInt64(&DCtx, &nAfter);
+               QCBORDecode_ExitArray(&DCtx);
+            } else {
+               QCBORDecode_GetInt64InMapN(&DCtx, 2, &nAfter);
+               QCBORDecode_ExitMap(&DCtx);
+            }
+            uErr = QCBORDecode_Finish(&DCtx);
+            if(uErr != QCBOR_SUCCESS) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 2, uErr);
+            }
+            if(nInside != 5 || nAfter != 6) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 3, uErr);
+            }
+            if(UsefulBuf_Compare(Bstr, UsefulBuf_FROM_SZ_LITERAL("\x05"))) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 4, uErr);
+            }
+         }
+      }
+   }
+
+   return 0;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS */
+
+
 int32_t EnterBstrTest(void)
 {
    QCBORDecodeContext        DC;
@@ -11597,10 +12265,8 @@ int32_t EnterBstrTest(void)
    }
 #endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
 
-   return 0;
+   return EnterBstrTagTest();
 }
-
-
 
 
 static const uint8_t spTaggedTypes[] = {
@@ -14917,7 +15583,7 @@ struct TagTestCase TagFanOutTestCases[] = {
       {{QCBOR_ERR_TAGS_DISABLED, QCBOR_SUCCESS, QCBOR_SUCCESS},
          {QCBOR_ERR_TAGS_DISABLED, QCBOR_SUCCESS, QCBOR_SUCCESS}},
       {{QCBOR_ERR_TAGS_DISABLED, QCBOR_SUCCESS, QCBOR_SUCCESS},
-         {QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED, QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED}},
+         {QCBOR_ERR_TAGS_DISABLED, QCBOR_SUCCESS, QCBOR_SUCCESS}},
    },
 #endif /* ! QCBOR_DISABLE_TAGS */
 };
@@ -14943,9 +15609,9 @@ int32_t TagModesFanOutTest(void)
          uActualErr = 99; /* Just a line to set a break point on */
       }
 
-      for(unsigned i = 0; i < C_ARRAY_COUNT(TAAs, enum QCBORDecodeTagReq); i++) {
-         for(unsigned j = 0; j < C_ARRAY_COUNT(TRs, enum QCBORDecodeTagReq); j++) {
-            uTagReq = TRs[j] | TAAs[i];
+      for(unsigned nTRIndex = 0; nTRIndex < C_ARRAY_COUNT(TAAs, enum QCBORDecodeTagReq); nTRIndex++) {
+         for(unsigned nTAIndex = 0; nTAIndex < C_ARRAY_COUNT(TRs, enum QCBORDecodeTagReq); nTAIndex++) {
+            uTagReq = TRs[nTAIndex] | TAAs[nTRIndex];
 
             /* -- Test v1 behavior -- */
             QCBORDecode_Init(&DCtx, pTest->Input, 0);
@@ -14953,10 +15619,10 @@ int32_t TagModesFanOutTest(void)
 
             QCBORDecode_GetEpochDate(&DCtx, uTagReq, &nTime);
 
-            uExpectedErr = pTest->v1[i][j];
+            uExpectedErr = pTest->v1[nTRIndex][nTAIndex];
             uActualErr = QCBORDecode_GetError(&DCtx);
             if(uActualErr != uExpectedErr) {
-               return MakeTestResultCode(uTestIndex, i + 10 * j + 100, uActualErr);
+               return MakeTestResultCode(uTestIndex, nTRIndex + 10 * nTAIndex + 100, uActualErr);
             }
 
             /* -- Test v2 behavior -- */
@@ -14964,15 +15630,14 @@ int32_t TagModesFanOutTest(void)
 
             QCBORDecode_GetEpochDate(&DCtx, uTagReq, &nTime);
 
-            uExpectedErr = pTest->v2[i][j];
+            uExpectedErr = pTest->v2[nTRIndex][nTAIndex];
             uActualErr = QCBORDecode_GetError(&DCtx);
             if(uActualErr != uExpectedErr) {
-               return MakeTestResultCode(uTestIndex, i+10*j, uActualErr);
+               return MakeTestResultCode(uTestIndex, nTRIndex+10*nTAIndex, uActualErr);
             }
          }
       }
    }
-
 
    return 0;
 }
