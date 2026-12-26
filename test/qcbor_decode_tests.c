@@ -11717,6 +11717,153 @@ static const uint8_t spPrecedingTag[] = {
 
 
 
+#ifndef QCBOR_DISABLE_TAGS
+
+/* Fans out the tag number on bstr-wrapped CBOR against the tag
+ * requirement. The result must be the same in v1 and v2 modes, and
+ * whether or not an installed tag decoder has already processed the tag
+ * number. See EnterBstrTest() for nesting and bad wrapped CBOR.
+ *
+ * The wrapped CBOR is always the integer 5. */
+struct EnterBstrTagTestCase {
+   const char            *szDescription;
+   UsefulBufC             Input;
+   enum QCBORDecodeTagReq uTagReq;
+   QCBORError             uErr;
+};
+
+static const struct EnterBstrTagTestCase EnterBstrTagTestCases[] = {
+   {"tag 24, CBOR, tag required",
+      {"\xd8\x18\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_TAG,
+      QCBOR_SUCCESS},
+   {"tag 24, CBOR, not a tag",
+      {"\xd8\x18\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      QCBOR_ERR_UNEXPECTED_TAG_NUMBER},
+   {"tag 24, CBOR, optional tag",
+      {"\xd8\x18\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG,
+      QCBOR_SUCCESS},
+
+   {"tag 63, CBOR sequence, tag required",
+      {"\xd8\x3f\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_TAG,
+      QCBOR_SUCCESS},
+   {"tag 63, CBOR sequence, not a tag",
+      {"\xd8\x3f\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      QCBOR_ERR_UNEXPECTED_TAG_NUMBER},
+   {"tag 63, CBOR sequence, optional tag",
+      {"\xd8\x3f\x41\x05", 4}, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG,
+      QCBOR_SUCCESS},
+
+   {"borrowed content, tag required",
+      {"\x41\x05", 2}, QCBOR_TAG_REQUIREMENT_TAG,
+      QCBOR_ERR_MISSING_TAG_NUMBER},
+   {"borrowed content, not a tag",
+      {"\x41\x05", 2}, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      QCBOR_SUCCESS},
+   {"borrowed content, optional tag",
+      {"\x41\x05", 2}, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG,
+      QCBOR_SUCCESS},
+};
+
+
+static int32_t EnterBstrTagTest(void)
+{
+   const struct EnterBstrTagTestCase *pTest;
+   const uint32_t     uTestCount = (uint32_t)C_ARRAY_COUNT(EnterBstrTagTestCases, struct EnterBstrTagTestCase);
+   uint32_t           uTestIndex;
+   uint32_t           uSubTest;
+   int                nConfig;
+   int                nPlace;
+   QCBORDecodeContext DCtx;
+   QCBORError         uErr;
+   UsefulOutBuf       UOB;
+   UsefulBufC         Bstr;
+   int64_t            nInside;
+   int64_t            nAfter;
+   UsefulBuf_MAKE_STACK_UB(InputBuf, 20);
+
+   for(uTestIndex = 0; uTestIndex < uTestCount; uTestIndex++) {
+      pTest = &EnterBstrTagTestCases[uTestIndex];
+
+      for(nConfig = 0; nConfig < TAG_CONFIG_COUNT; nConfig++) {
+         for(nPlace = 0; nPlace < 3; nPlace++) {
+            uSubTest = (uint32_t)(nConfig * 100 + nPlace * 10);
+            Bstr     = NULLUsefulBufC;
+            nInside  = 0;
+            nAfter   = 0;
+
+            /* There's always a 6 after the wrapped CBOR. If the byte
+             * string isn't entered, the 6 is what is decoded, not the 5. */
+            UsefulOutBuf_Init(&UOB, InputBuf);
+            switch(nPlace) {
+               case 0: /* In an array: [wrapped, 6] */
+                  UsefulOutBuf_AppendData(&UOB, "\x82", 1);
+                  UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+                  UsefulOutBuf_AppendData(&UOB, "\x06", 1);
+                  TagTestInit(&DCtx, UsefulOutBuf_OutUBuf(&UOB), nConfig);
+                  QCBORDecode_EnterArray(&DCtx, NULL);
+                  QCBORDecode_EnterBstrWrapped(&DCtx, pTest->uTagReq, &Bstr);
+                  break;
+
+               case 1: /* In a map with an integer label: {1: wrapped, 2: 6} */
+                  UsefulOutBuf_AppendData(&UOB, "\xa2\x01", 2);
+                  UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+                  UsefulOutBuf_AppendData(&UOB, "\x02\x06", 2);
+                  TagTestInit(&DCtx, UsefulOutBuf_OutUBuf(&UOB), nConfig);
+                  QCBORDecode_EnterMap(&DCtx, NULL);
+                  QCBORDecode_EnterBstrWrappedFromMapN(&DCtx, 1, pTest->uTagReq, &Bstr);
+                  break;
+
+               case 2: /* In a map with a string label: {"a": wrapped, 2: 6} */
+#ifndef QCBOR_DISABLE_NON_INTEGER_LABELS
+                  UsefulOutBuf_AppendData(&UOB, "\xa2\x61\x61", 3);
+                  UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+                  UsefulOutBuf_AppendData(&UOB, "\x02\x06", 2);
+                  TagTestInit(&DCtx, UsefulOutBuf_OutUBuf(&UOB), nConfig);
+                  QCBORDecode_EnterMap(&DCtx, NULL);
+                  QCBORDecode_EnterBstrWrappedFromMapSZ(&DCtx, "a", pTest->uTagReq, &Bstr);
+                  break;
+#else
+                  continue;
+#endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
+            }
+
+            uErr = QCBORDecode_GetError(&DCtx);
+            if(uErr != pTest->uErr) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 1, uErr);
+            }
+            if(uErr != QCBOR_SUCCESS) {
+               continue;
+            }
+
+            QCBORDecode_GetInt64(&DCtx, &nInside);
+            QCBORDecode_ExitBstrWrapped(&DCtx);
+            if(nPlace == 0) {
+               QCBORDecode_GetInt64(&DCtx, &nAfter);
+               QCBORDecode_ExitArray(&DCtx);
+            } else {
+               QCBORDecode_GetInt64InMapN(&DCtx, 2, &nAfter);
+               QCBORDecode_ExitMap(&DCtx);
+            }
+            uErr = QCBORDecode_Finish(&DCtx);
+            if(uErr != QCBOR_SUCCESS) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 2, uErr);
+            }
+            if(nInside != 5 || nAfter != 6) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 3, uErr);
+            }
+            if(UsefulBuf_Compare(Bstr, UsefulBuf_FROM_SZ_LITERAL("\x05"))) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 4, uErr);
+            }
+         }
+      }
+   }
+
+   return 0;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS */
+
+
 int32_t EnterBstrTest(void)
 {
    QCBORDecodeContext        DC;
@@ -11904,10 +12051,8 @@ int32_t EnterBstrTest(void)
    }
 #endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
 
-   return 0;
+   return EnterBstrTagTest();
 }
-
-
 
 
 static const uint8_t spTaggedTypes[] = {
