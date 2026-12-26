@@ -196,6 +196,13 @@ int32_t BignumTagTest(void);
 
 
 /*
+ * Test decoding tags after some of the tag numbers have been consumed
+ * with QCBORDecode_GetNextTagNumber().
+ */
+int32_t TagConsumeTest(void);
+
+
+/*
  Test of mode where only string labels are allowed
  */
 int32_t StringDecoderModeFailTest(void);

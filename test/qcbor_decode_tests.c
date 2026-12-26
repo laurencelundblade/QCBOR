@@ -5747,6 +5747,175 @@ int32_t BignumTagTest(void)
 }
 
 
+#ifndef QCBOR_DISABLE_TAGS
+
+/* In QCBOR v2 the caller can consume tag numbers before decoding an item
+ * with a function that takes a tag requirement. Tag numbers that have
+ * been consumed no longer count. All others still do. This isn't for v1
+ * mode where the caller doesn't consume tag numbers.
+ *
+ * The arrays of two are indexed by TAG_CONFIG_V2, no tag decoders
+ * installed, and TAG_CONFIG_V2_DECODERS. */
+struct TagConsumeTestCase {
+   const char            *szDescription;
+   UsefulBufC             Input;
+   int                    nConsume;      /* Number of tag numbers to consume */
+   uint64_t               uTagNumber[2]; /* Expected last tag number consumed */
+   bool                   bBigNumber;    /* Get a big number, not an epoch date */
+   enum QCBORDecodeTagReq uTagReq;
+   QCBORError             uErr[2];
+};
+
+static const struct TagConsumeTestCase TagConsumeTestCases[] = {
+   {"255(1(3)), consume 255",
+      {"\xd8\xff\xc1\x03", 4}, 1, {255, 255},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_SUCCESS, QCBOR_SUCCESS}},
+
+   {"255(3), consume 255, tag required",
+      {"\xd8\xff\x03", 3}, 1, {255, 255},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_ERR_MISSING_TAG_NUMBER, QCBOR_ERR_MISSING_TAG_NUMBER}},
+
+   {"255(3), consume 255, borrowed content",
+      {"\xd8\xff\x03", 3}, 1, {255, 255},
+      false, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      {QCBOR_SUCCESS, QCBOR_SUCCESS}},
+
+   {"255(254(1(3))), consume only 255",
+      {"\xd8\xff\xd8\xfe\xc1\x03", 6}, 1, {255, 255},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_ERR_UNEXPECTED_TAG_NUMBER, QCBOR_ERR_UNPROCESSED_TAG_NUMBER}},
+
+   {"255(254(1(3))), consume 255 and 254",
+      {"\xd8\xff\xd8\xfe\xc1\x03", 6}, 2, {254, 254},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_SUCCESS, QCBOR_SUCCESS}},
+
+   /* Without decoders, consuming the 1 leaves borrowed content. With
+    * them, the decoder has already processed the 1, so there is nothing
+    * left to consume. */
+   {"1(3), consume 1",
+      {"\xc1\x03", 2}, 1, {1, CBOR_TAG_INVALID64},
+      false, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_ERR_MISSING_TAG_NUMBER, QCBOR_SUCCESS}},
+   
+   {"1(3), consume 1, not a tag",
+      {"\xc1\x03", 2}, 1, {1, CBOR_TAG_INVALID64},
+      false, QCBOR_TAG_REQUIREMENT_NOT_A_TAG,
+      {QCBOR_SUCCESS, QCBOR_ERR_UNEXPECTED_TAG_NUMBER}},
+
+   /* Integers for big numbers have their own check for tag numbers */
+   {"255(5) as a big number, consume 255",
+      {"\xd8\xff\x05", 3}, 1, {255, 255},
+      true, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_SUCCESS, QCBOR_SUCCESS}},
+
+   {"255(254(5)) as a big number, consume only 255",
+      {"\xd8\xff\xd8\xfe\x05", 5}, 1, {255, 255},
+      true, QCBOR_TAG_REQUIREMENT_TAG,
+      {QCBOR_ERR_UNPROCESSED_TAG_NUMBER, QCBOR_ERR_UNPROCESSED_TAG_NUMBER}},
+};
+
+
+int32_t TagConsumeTest(void)
+{
+   const struct TagConsumeTestCase *pTest;
+   const uint32_t     uTestCount = (uint32_t)C_ARRAY_COUNT(TagConsumeTestCases, struct TagConsumeTestCase);
+   uint32_t           uTestIndex;
+   uint32_t           uSubTest;
+   int                nConfig;
+   int                nInMap;
+   int                i;
+   QCBORDecodeContext DCtx;
+   QCBORError         uErr;
+   UsefulOutBuf       UOB;
+   UsefulBufC         BigNumber;
+   uint64_t           uTagNumber;
+   int64_t            nTime;
+   bool               bIsNegative;
+   UsefulBuf_MAKE_STACK_UB(BigNumberBuf, 20);
+   UsefulBuf_MAKE_STACK_UB(InputBuf, 20);
+
+   for(uTestIndex = 0; uTestIndex < uTestCount; uTestIndex++) {
+      pTest = &TagConsumeTestCases[uTestIndex];
+
+      if(uTestIndex == 5) {
+         uErr = 99; // For break point
+      }
+
+      for(nConfig = TAG_CONFIG_V2; nConfig <= TAG_CONFIG_V2_DECODERS; nConfig++) {
+         for(nInMap = 0; nInMap < 2; nInMap++) {
+            uSubTest   = (uint32_t)(nConfig * 100 + nInMap * 10);
+            uTagNumber = 0;
+            nTime      = 0;
+
+            if(nInMap) {
+               /* The same thing, but as the value of label 1 in a map */
+               UsefulOutBuf_Init(&UOB, InputBuf);
+               UsefulOutBuf_AppendData(&UOB, "\xa1\x01", 2);
+               UsefulOutBuf_AppendUsefulBuf(&UOB, pTest->Input);
+               TagTestInit(&DCtx, UsefulOutBuf_OutUBuf(&UOB), nConfig);
+               QCBORDecode_EnterMap(&DCtx, NULL);
+               for(i = 0; i < pTest->nConsume; i++) {
+                  QCBORDecode_GetNextTagNumberInMapN(&DCtx, 1, &uTagNumber);
+               }
+               if(pTest->bBigNumber) {
+                  QCBORDecode_GetTBigNumberInMapN(&DCtx, 1, pTest->uTagReq, BigNumberBuf, &BigNumber, &bIsNegative);
+               } else {
+                  QCBORDecode_GetTEpochDateInMapN(&DCtx, 1, pTest->uTagReq, &nTime);
+               }
+            } else {
+               TagTestInit(&DCtx, pTest->Input, nConfig);
+               for(i = 0; i < pTest->nConsume; i++) {
+                  QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+               }
+               if(pTest->bBigNumber) {
+                  QCBORDecode_GetTBigNumber(&DCtx, pTest->uTagReq, BigNumberBuf, &BigNumber, &bIsNegative);
+               } else {
+                  QCBORDecode_GetTEpochDate(&DCtx, pTest->uTagReq, &nTime);
+               }
+            }
+
+            uErr = QCBORDecode_GetError(&DCtx);
+            if(uTagNumber != pTest->uTagNumber[nConfig]) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 1, uErr);
+            }
+            if(uErr != pTest->uErr[nConfig]) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 2, uErr);
+            }
+            if(uErr == QCBOR_SUCCESS && !pTest->bBigNumber && nTime != 3) {
+               return MakeTestResultCode(uTestIndex, uSubTest + 3, uErr);
+            }
+         }
+      }
+   }
+
+   /* Consuming a tag number on one item must not affect the next item.
+    * This is [255(1(3)), 255(1(4))] with only the first 255 consumed. */
+   for(nConfig = TAG_CONFIG_V2; nConfig <= TAG_CONFIG_V2_DECODERS; nConfig++) {
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\x82\xd8\xff\xc1\x03\xd8\xff\xc1\x04"), nConfig);
+      QCBORDecode_EnterArray(&DCtx, NULL);
+      QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+      QCBORDecode_GetTEpochDate(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, &nTime);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS) {
+         return MakeTestResultCode(100, (uint32_t)nConfig * 10 + 1, uErr);
+      }
+      QCBORDecode_GetTEpochDate(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, &nTime);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != (nConfig == TAG_CONFIG_V2 ? QCBOR_ERR_UNEXPECTED_TAG_NUMBER :
+                                             QCBOR_ERR_UNPROCESSED_TAG_NUMBER)) {
+         return MakeTestResultCode(100, (uint32_t)nConfig * 10 + 2, uErr);
+      }
+   }
+
+   return 0;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS */
+
+
 static int32_t CheckItemWithIntLabel(QCBORDecodeContext *pCtx,
                                  uint8_t uDataType,
                                  uint8_t uNestingLevel,
