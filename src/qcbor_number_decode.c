@@ -2040,17 +2040,13 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
 static const uint64_t QCBORDecode_Private_BigNumberTagNumbers[] = {
    CBOR_TAG_POS_BIGNUM,
    CBOR_TAG_NEG_BIGNUM,
+   CBOR_TAG_POS_BIGNUM, /* Intentional dup for QCBORDecode_Private_BigNumberMain() */
    CBOR_TAG_INVALID64};
 
 static const uint8_t QCBORDecode_Private_BigNumberTypes[] = {
-   QCBOR_TYPE_INT64,
-   QCBOR_TYPE_UINT64,
-   QCBOR_TYPE_65BIT_NEG_INT,
    QCBOR_TYPE_POSBIGNUM,
    QCBOR_TYPE_NEGBIGNUM,
    QCBOR_TYPE_NONE};
-
-#define QCBORDecode_Private_BigNumberTypesNoPreferred &QCBORDecode_Private_BigNumberTypes[3]
 
 /**
  * @brief Common processing for a big number tag.
@@ -2074,7 +2070,7 @@ QCBORDecode_Private_BigNumberRawMain(QCBORDecodeContext          *pMe,
 {
    QCBORDecode_Private_ProcessTagItem(pMe,
                                       uTagRequirement,
-                                      QCBORDecode_Private_BigNumberTypesNoPreferred,
+                                      QCBORDecode_Private_BigNumberTypes,
                                       QCBORDecode_Private_BigNumberTagNumbers,
                                       QCBORDecode_BigNumTagCB,
                                       NULL,
@@ -2093,28 +2089,116 @@ QCBORDecode_Private_BigNumberRawMain(QCBORDecodeContext          *pMe,
 }
 
 
+/* This is called when the input for a bignum is an integer. It is
+ * really just about tag number processing -- making sure there are no
+ * tag numbers on the integer unless they are explicitly allowed.
+ *
+ * An integer is OK whether uTagReq is for a tag, not a tag or
+ * optional, so only the additional tags flag is checked here.
+ */
+static QCBORError
+QCBORDecode_Private_CheckBigNumberInteger(QCBORDecodeContext          *pMe,
+                                          const enum QCBORDecodeTagReq uTagReq,
+                                          const size_t                 uOffset,
+                                          QCBORItem                   *pItem)
+{
+#ifndef QCBOR_DISABLE_TAGS
+   if(!(pMe->uDecodeMode & QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS)) {
+      /* v2 tag processing mode */
+      if(uTagReq & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) {
+         /* Caller's mistake: this flag is only for v1 mode */
+         return QCBOR_ERR_ADDITIONAL_TAGS_NOT_ALLOWED;
+      }
+      /* Error out if there are tag numbers the caller didn't consume */
+      return QCBORDecode_Private_GetItemChecks(pMe, QCBOR_SUCCESS, uOffset, pItem);
+
+   } else {
+      /* QCBOR v1 mode */
+      if(uTagReq & QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) {
+         /* v1 caller doesn't care about additional tags */
+         return QCBOR_SUCCESS;
+      }
+      if(pItem->auTagNumbers[0] != CBOR_TAG_INVALID16) {
+         /* Error out if there are additional tags (v1) */
+         return QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
+      }
+      return QCBOR_SUCCESS;
+   }
+
+#else /* ! QCBOR_DISABLE_TAGS */
+   /* There can't be any tag numbers when tags are disabled */
+   (void)pMe;
+   (void)uTagReq;
+   (void)uOffset;
+   (void)pItem;
+
+   return QCBOR_SUCCESS;
+#endif /* ! QCBOR_DISABLE_TAGS */
+}
+
+
 static void
 QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
                                   const enum QCBORDecodeTagReq uTagRequirement,
                                   QCBORItem                   *pItem,
-                                  const size_t                uOffset,
-                                  UsefulBuf                   BigNumberBuf,
-                                  UsefulBufC                 *pBigNumber,
-                                  bool                       *pbIsNegative)
+                                  const size_t                 uOffset,
+                                  UsefulBuf                    BigNumberBuf,
+                                  UsefulBufC                  *pBigNumber,
+                                  bool                        *pbIsNegative)
 {
-   const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
+   bool  bBignumConformance;
 
-   QCBORDecode_Private_ProcessTagItem(pMe,
-                                      uTagRequirement,
-                                      QCBORDecode_Private_BigNumberTypes,
-                                      QCBORDecode_Private_BigNumberTagNumbers,
-                                      QCBORDecode_StringsTagCB,
-                                      NULL,
-                                      uOffset,
-                                      pItem);
    if(pMe->uLastError) {
       return;
    }
+
+   if(pItem->uDataType == QCBOR_TYPE_INT64 ||
+      pItem->uDataType == QCBOR_TYPE_UINT64 ||
+      pItem->uDataType == QCBOR_TYPE_65BIT_NEG_INT) {
+      /* A major type 0/1 integer in place of a tagged bignum. This is
+       * the preferred serialization and is always accepted. */
+      pMe->uLastError = (uint8_t)QCBORDecode_Private_CheckBigNumberInteger(pMe,
+                                                                           uTagRequirement,
+                                                                           uOffset,
+                                                                           pItem);
+   } else {
+      /* Must be a bignum (an error if not) */
+
+      const uint64_t *puTagsOfInterest = QCBORDecode_Private_BigNumberTagNumbers;
+
+      /* Don't know if bignum is explicitly tagged or borrowed yet,
+       * but get ready for borrowed by making the first entry, the
+       * default in the tag numbers of interest, the right one for the
+       * sign.  We also don't know if *pbIsNegative is input or output
+       * at this point, but assume it is input.
+       *
+       * When a tag is required, *pbIsNegative is only an output and
+       * the caller may not have set it, so don't read it.
+       */
+      if(uTagRequirement != QCBOR_TAG_REQUIREMENT_TAG && *pbIsNegative) {
+         /* QCBORDecode_Private_BigNumberTagNumbers has
+          * CBOR_TAG_POS_BIGNUM at both the beginning and end of the
+          * list. If the pointer is to the beginning, positive is the
+          * default for borrowed content, if to the second item
+          * negative is the default. */
+         puTagsOfInterest++;
+      }
+
+      QCBORDecode_Private_ProcessTagItem(pMe,
+                                         uTagRequirement,
+                                         QCBORDecode_Private_BigNumberTypes,
+                                         puTagsOfInterest,
+                                         QCBORDecode_BigNumTagCB,
+                                         NULL,
+                                         uOffset,
+                                         pItem);
+   }
+
+   if(pMe->uLastError) {
+      return;
+   }
+
+   bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
    pMe->uLastError = (uint8_t)QCBORDecode_ProcessBigNumber(*pItem,
                                                            bBignumConformance,
@@ -2182,8 +2266,6 @@ QCBORDecode_GetTBigNumberInMapSZ(QCBORDecodeContext          *pMe,
                                      pBigNumber,
                                      pbIsNegative);
 }
-
-
 
 
 

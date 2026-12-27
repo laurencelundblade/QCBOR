@@ -639,7 +639,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
  * big number. The sign must be known because the decoding of a
  * positive big number is different than a negative.
  *
- * This works whether or not QCBORDecode_StringsTagCB() is installed
+ * This works whether or not QCBORDecode_BigNumTagCB() is installed
  * to process tags 2 and 3.
  *
  * See @ref BigNumbers for a useful overview of CBOR big numbers and
