@@ -503,7 +503,8 @@ QCBORDecode_Private_CheckUndecodedTag(QCBORDecodeContext          *pMe,
  *                         one. The first is what borrowed content is decoded
  *                         as. Ends with @ref CBOR_TAG_INVALID64.
  * @param[in] pfCB         Decodes the content. Only called if the content is
- *                         not already decoded.
+ *                         not already decoded. May be @c NULL to only check
+ *                         the tag numbers.
  * @param[in] pCBCtx       Passed to @c pfCB. This is not the context given to
  *                         QCBORDecode_InstallTagDecoders().
  * @param[in] uOffset      Offset of the start of the item, including its tag
@@ -559,8 +560,9 @@ QCBORDecode_Private_CheckUndecodedTag(QCBORDecodeContext          *pMe,
  *
  * Already decoded:
  *
- *  - @c pfCB is not called. If it does more than decode @c pItem, the caller
- *    must do that work. See QCBORDecode_Private_EnterBstrWrapped().
+ *  - @c pfCB is not called, so it must only decode @c pItem. Any other work
+ *    must be done by the caller after this returns. See
+ *    QCBORDecode_Private_EnterBstrWrapped().
  *  - The tag number is gone from the item, but there must have been one, so
  *    @ref QCBOR_TAG_REQUIREMENT_TAG is satisfied and
  *    @ref QCBOR_TAG_REQUIREMENT_NOT_A_TAG is an error.
@@ -579,6 +581,8 @@ QCBORDecode_Private_CheckUndecodedTag(QCBORDecodeContext          *pMe,
  *  - If it is not of interest, it is an error, except in one v1 case.
  *  - The type of the content is not checked here. @c pfCB does that. For
  *    example, 1("a") fails with @ref QCBOR_ERR_UNRECOVERABLE_TAG_CONTENT.
+ *  - If @c pfCB is @c NULL, @c pItem is not changed and the caller must check
+ *    its type.
  *
  * An installed decoder may give the item a type that is not in
  * @c uQCBORTypes, for example a user-defined type. The item is then handled as
@@ -715,7 +719,7 @@ QCBORDecode_Private_ProcessTagItem(QCBORDecodeContext      *pMe,
                                                    uTagNumbers,
                                                    uTagReq,
                                                   &uTagNumber);
-      if(uErr == QCBOR_SUCCESS) {
+      if(uErr == QCBOR_SUCCESS && pfCB != NULL) {
          uErr = (*pfCB)(pMe, pCBCtx, uTagNumber, pItem);
       }
    }
@@ -729,7 +733,10 @@ QCBORDecode_Private_ProcessTagItem(QCBORDecodeContext      *pMe,
       uErr = QCBOR_ERR_TAGS_DISABLED;
    } else {
       /* With tags disabled, all content is "borrowed" */
-      uErr = (*pfCB)(pMe, pCBCtx, uTagNumbers[0], pItem);
+      uErr = QCBOR_SUCCESS;
+      if(pfCB != NULL) {
+         uErr = (*pfCB)(pMe, pCBCtx, uTagNumbers[0], pItem);
+      }
    }
 #endif /* ! QCBOR_DISABLE_TAGS */
 
@@ -895,29 +902,74 @@ QCBORDecode_Private_GetTaggedStringInMapSZ(QCBORDecodeContext          *pMe,
  *    Byte String wrapped (which is a tag)                                   *
  * ========================================================================= */
 
-/* This is only used by the spiffy decode function
- * QCBORDecode_Private_EnterBstrWrapped().  It is in the form of a
- * QCBORTagContentCallBack so it can be called through
- * QCBORDecode_Private_ProcessTagItem().  It is never installed as a
- * tag handler via QCBORDecode_InstallTagDecoders() and never called
- * through GetNext().  It is assmed that *(UsefulBufC *)pVBstr is
- * NULLUsefulBufC on input. This doesn't set it on error to save code.
+/**
+ * @brief The main work of entering some byte-string wrapped CBOR.
+ *
+ * @param[in] pMe             The decode context.
+ * @param[in] pItem           The byte string item.
+ * @param[in] uTagRequirement See @ref QCBORDecodeTagReq.
+ * @param[out] pBstr          Pointer and length of byte string entered.
+ *
+ * This is called once the byte string item has been decoded to do all
+ * the book keeping work for descending a nesting level into the
+ * nested CBOR.
+ *
+ * See QCBORDecode_EnterBstrWrapped() for details on uTagReq.
  */
-static QCBORError
-QCBORDecode_EnterBstrTagCB(QCBORDecodeContext *pMe,
-                           void               *pVBstr,
-                           uint64_t            uTagNumber,
-                           QCBORItem          *pItem)
+static void
+QCBORDecode_Private_EnterBstrWrapped(QCBORDecodeContext          *pMe,
+                                     QCBORItem                   *pItem,
+                                     const enum QCBORDecodeTagReq uTagReq,
+                                     const size_t                 uOffset,
+                                     UsefulBufC                  *pBstr)
 {
-   (void)uTagNumber; /* Not used, but required for QCBORTagContentCallBack */
-   QCBORError uErr;
-   size_t     uStartOfBstr;
-   size_t     uEndOfBstr;
-   size_t     uPreviousLength;
+   const uint8_t uTypes[] = {QBCOR_TYPE_WRAPPED_CBOR,
+                             QBCOR_TYPE_WRAPPED_CBOR_SEQUENCE,
+                             QCBOR_TYPE_NONE};
+   const uint64_t uTagNumbers[] = {CBOR_TAG_CBOR,
+                                   CBOR_TAG_CBOR_SEQUENCE,
+                                   CBOR_TAG_INVALID64};
+   size_t uStartOfBstr;
+   size_t uEndOfBstr;
+   size_t uPreviousLength;
 
-   if(pItem->uDataType != QCBOR_TYPE_BYTE_STRING) {
-      return QCBOR_ERR_UNEXPECTED_TYPE;
+   if(pBstr != NULL) {
+      *pBstr = NULLUsefulBufC;
    }
+
+   if(pMe->uLastError != QCBOR_SUCCESS) {
+      return;
+   }
+
+   if(pItem->uDataAlloc) {
+      pMe->uLastError = QCBOR_ERR_CANNOT_ENTER_ALLOCATED_STRING;
+      return;
+   }
+
+   /* This only checks the tag numbers. There's no callback because there
+    * is no tag content to decode. */
+   QCBORDecode_Private_ProcessTagItem(pMe,
+                                      uTagReq,
+                                      uTypes,
+                                      uTagNumbers,
+                                      NULL,
+                                      NULL,
+                                      uOffset,
+                                      pItem);
+   if(pMe->uLastError != QCBOR_SUCCESS) {
+      return;
+   }
+
+   /* The type is one of the wrapped CBOR types if an installed tag
+    * decoder processed the tag number. If not, it is a byte string. */
+   if(pItem->uDataType != QCBOR_TYPE_BYTE_STRING &&
+      pItem->uDataType != QBCOR_TYPE_WRAPPED_CBOR &&
+      pItem->uDataType != QBCOR_TYPE_WRAPPED_CBOR_SEQUENCE) {
+      pMe->uLastError = QCBOR_ERR_UNEXPECTED_TYPE;
+      return;
+   }
+
+   /* All the checks on the item passed. The rest is entering it. */
 
    if(DecodeNesting_IsCurrentDefiniteLength(&(pMe->nesting))) {
       /* Reverse the decrement done by GetNext() for the bstr so the
@@ -927,8 +979,8 @@ QCBORDecode_EnterBstrTagCB(QCBORDecodeContext *pMe,
       DecodeNesting_ReverseDecrement(&(pMe->nesting));
    }
 
-   if(pVBstr != NULL) {
-      *(UsefulBufC *)pVBstr = pItem->val.string;
+   if(pBstr != NULL) {
+      *pBstr = pItem->val.string;
    }
 
    /* This saves the current length of the UsefulInputBuf and then
@@ -942,8 +994,8 @@ QCBORDecode_EnterBstrTagCB(QCBORDecodeContext *pMe,
    uPreviousLength = UsefulInputBuf_GetBufferLength(&(pMe->InBuf));
    /* This check makes the cast of uPreviousLength to uint32_t below safe. */
    if(uPreviousLength >= QCBOR_MAX_SIZE) {
-      uErr = QCBOR_ERR_INPUT_TOO_LARGE;
-      goto Done;
+      pMe->uLastError = QCBOR_ERR_INPUT_TOO_LARGE;
+      return;
    }
 
    uStartOfBstr = UsefulInputBuf_PointerToOffset(&(pMe->InBuf), pItem->val.string.ptr);
@@ -962,8 +1014,8 @@ QCBORDecode_EnterBstrTagCB(QCBORDecodeContext *pMe,
       /* SIZE_MAX > QCBOR_MAX_DECODE_INPUT_SIZE so this catch
        * case where pItem->val.string.len != 0 */
       if(uStartOfBstr > QCBOR_MAX_DECODE_INPUT_SIZE) {
-         uErr = QCBOR_ERR_INPUT_TOO_LARGE;
-         goto Done;
+         pMe->uLastError = QCBOR_ERR_INPUT_TOO_LARGE;
+         return;
       }
    }
 
@@ -972,70 +1024,9 @@ QCBORDecode_EnterBstrTagCB(QCBORDecodeContext *pMe,
    UsefulInputBuf_Seek(&(pMe->InBuf), uStartOfBstr);
    UsefulInputBuf_SetBufferLength(&(pMe->InBuf), uEndOfBstr);
 
-   uErr = DecodeNesting_DescendIntoBstrWrapped(&(pMe->nesting),
-                                                (uint32_t)uPreviousLength,
-                                                (uint32_t)uStartOfBstr);
-Done:
-   return uErr;
-}
-
-
-/**
- * @brief The main work of entering some byte-string wrapped CBOR.
- *
- * @param[in] pMe             The decode context.
- * @param[in] pItem           The byte string item.
- * @param[in] uTagRequirement See @ref QCBORDecodeTagReq.
- * @param[out] pBstr          Pointer and length of byte string entered.
- *
- * This is called once the byte string item has been decoded to do all
- * the book keeping work for descending a nesting level into the
- * nested CBOR.
- *
- * See QCBORDecode_EnterBstrWrapped() for details on uTagRequirement.
- */
-static void
-QCBORDecode_Private_EnterBstrWrapped(QCBORDecodeContext          *pMe,
-                                     QCBORItem                   *pItem,
-                                     const enum QCBORDecodeTagReq uTagReq,
-                                     const size_t                 uOffset,
-                                     UsefulBufC                  *pBstr)
-{
-   const uint8_t uTypes[] = {QBCOR_TYPE_WRAPPED_CBOR,
-                             QBCOR_TYPE_WRAPPED_CBOR_SEQUENCE,
-                             QCBOR_TYPE_NONE};
-   const uint64_t uTagNumbers[] = {CBOR_TAG_CBOR,
-                                   CBOR_TAG_CBOR_SEQUENCE,
-                                   CBOR_TAG_INVALID64};
-
-   if(pBstr) {
-      *pBstr = NULLUsefulBufC;
-   }
-
-   if(pMe->uLastError != QCBOR_SUCCESS) {
-      return;
-   }
-
-   if(pItem->uDataAlloc) {
-      pMe->uLastError = QCBOR_ERR_CANNOT_ENTER_ALLOCATED_STRING;
-      return;
-   }
-
-   QCBORDecode_Private_ProcessTagItem(pMe,
-                                      uTagReq,
-                                      uTypes,
-                                      uTagNumbers,
-                                      QCBORDecode_EnterBstrTagCB,
-                                      pBstr,
-                                      uOffset,
-                                      pItem);
-
-   if(pMe->uLastError == QCBOR_SUCCESS && pItem->uDataType != QCBOR_TYPE_BYTE_STRING) {
-      /* An installed decoder already typed it, so the callback that
-       * does the entering was skipped. */
-      pItem->uDataType = QCBOR_TYPE_BYTE_STRING;
-      pMe->uLastError = (uint8_t)QCBORDecode_EnterBstrTagCB(pMe, pBstr, uTagNumbers[0], pItem);
-   }
+   pMe->uLastError = (uint8_t)DecodeNesting_DescendIntoBstrWrapped(&(pMe->nesting),
+                                                                  (uint32_t)uPreviousLength,
+                                                                   (uint32_t)uStartOfBstr);
 }
 
 

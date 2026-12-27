@@ -15,7 +15,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Decoding with QCBOR_DECODE_MODE_DCBOR or QCBOR_DECODE_MODE_ONLY_REDUCED_FLOATS
-  incorrectly rejected every half-precision float when it should not.
+  incorrectly rejected every half-precision float when it should not.  
+- Functions with a tag requirement argument, like QCBORDecode_GetTEpochDate(),
+  ignored extra outer tag numbers when a tag content decoder was installed for
+  the tag. They now return QCBOR_ERR_UNPROCESSED_TAG_NUMBER (except in v1 mode).
+  This may cause errors for code that relied on the incorrect behavior.
+- Many bignum decoding fixes
+  - QCBORDecode_GetTBigNumberRaw() returned the wrong sign for negative big numbers
+    when no tag content decoder was installed, which is the default in v2.
+  - QCBORDecode_GetTBigNumber() failed on tagged big numbers when no tag content
+    decoder was installed.
+  - QCBORDecode_GetTBigNumber() always failed on byte strings that are borrowed
+    big number content.
+  - QCBORDecode_GetTBigNumber() rejected integers when the tag requirement was
+    QCBOR_TAG_REQUIREMENT_NOT_A_TAG.
+  - QCBORDecode_GetTBigNumber() ignored unprocessed tag numbers on integers. It now
+    returns an error.
+- QCBORDecode_EnterBstrWrapped() returned success without entering the byte string
+  when a tag content decoder was installed for tag 24 or 63. This includes use of
+  QCBORDecode_CompatibilityV1(). QCBORDecode_EnterBstrWrappedFromMapN() and
+  QCBORDecode_EnterBstrWrappedFromMapSZ() returned an error.
 
 
 ## [2.0.0-beta.1] - 2026-11-18
