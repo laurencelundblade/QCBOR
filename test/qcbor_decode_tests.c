@@ -12051,7 +12051,11 @@ int32_t EnterBstrTest(void)
    }
 #endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
 
+#ifndef QCBOR_DISABLE_TAGS
    return EnterBstrTagTest();
+#else
+   return 0;
+#endif
 }
 
 
@@ -12378,8 +12382,11 @@ int32_t DecodeTaggedTypeTests(void)
    if(uErr != QCBOR_SUCCESS) {
       return 100;
    }
-
+#ifndef QCBOR_DISABLE_TAGS
    return TagUserTypeTest();
+#else
+   return 0;
+#endif
 }
 
 
