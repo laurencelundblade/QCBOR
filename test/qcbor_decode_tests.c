@@ -12055,6 +12055,58 @@ int32_t EnterBstrTest(void)
 }
 
 
+#ifndef QCBOR_DISABLE_TAGS
+
+/* A tag content decoder that gives an epoch date a user-defined type */
+static QCBORError
+UserTypeDateDecoder(QCBORDecodeContext *pMe,
+                    void               *pDecodersContext,
+                    uint64_t            uTagNumber,
+                    QCBORItem          *pDecodedItem)
+{
+   (void)pMe;
+   (void)pDecodersContext;
+   (void)uTagNumber;
+   pDecodedItem->uDataType = QCBOR_TYPE_START_USER_DEFINED;
+   return QCBOR_SUCCESS;
+}
+
+static const struct QCBORTagDecoderEntry UserTypeDateTable[] = {
+   {CBOR_TAG_DATE_EPOCH, UserTypeDateDecoder},
+   {CBOR_TAG_INVALID64, NULL}
+};
+
+
+/* An installed decoder may produce a type the spiffy decode function
+ * doesn't know. The item then looks like borrowed content of the wrong
+ * type because the tag number was consumed by the decoder. */
+static int32_t TagUserTypeTest(void)
+{
+   QCBORDecodeContext DCtx;
+   QCBORError         uErr;
+   int64_t            nTime;
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\xc1\x03"), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_InstallTagDecoders(&DCtx, UserTypeDateTable, NULL);
+   QCBORDecode_GetTEpochDate(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, &nTime);
+   uErr = QCBORDecode_GetError(&DCtx);
+   if(uErr != QCBOR_ERR_MISSING_TAG_NUMBER) {
+      return MakeTestResultCode(1, 1, uErr);
+   }
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\xc1\x03"), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_InstallTagDecoders(&DCtx, UserTypeDateTable, NULL);
+   QCBORDecode_GetTEpochDate(&DCtx, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG, &nTime);
+   uErr = QCBORDecode_GetError(&DCtx);
+   if(uErr != QCBOR_ERR_UNRECOVERABLE_TAG_CONTENT) {
+      return MakeTestResultCode(1, 2, uErr);
+   }
+
+  return 0;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS */
+
 static const uint8_t spTaggedTypes[] = {
    0xb2,
 
@@ -12327,7 +12379,7 @@ int32_t DecodeTaggedTypeTests(void)
       return 100;
    }
 
-   return 0;
+   return TagUserTypeTest();
 }
 
 
