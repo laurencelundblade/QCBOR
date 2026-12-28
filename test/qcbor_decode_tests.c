@@ -6397,7 +6397,7 @@ int32_t SetUpAllocatorTest(void)
  *
  * v2 returns the MAGNITUDE of a negative mantissa from the
  * ...BigMantissa() getters, with the sign carried separately in
- * pbMantissaIsNegative; CBOR's offset of one has already been applied.
+ * pbMantissaIsNegative; CBOR's offset-of-one has already been applied.
  * The ...BigMantissaRaw() getters do NOT apply that offset: a positive
  * mantissa comes back as its value, and a negative one as the type 1 or
  * tag 3 content actually encoded, which is the magnitude minus one. The
@@ -9790,9 +9790,9 @@ static const struct NumberConversion NumberConversions[] = {
       FLOAT_ERR_CODE_NO_FLOAT_HW(QCBOR_SUCCESS)
    },
    {
-      /* The offset of one carries into a new byte here: the encoded
+      /* The offset-of-one carries into a new byte here: the encoded
        * mantissa is 0xFFFF and the value is -65536 == -0x010000. */
-      "negative bignum -65536, offset of one carries into a new byte",
+      "negative bignum -65536, offset-of-one carries into a new byte",
       {(uint8_t[]){0xc3, 0x42, 0xff, 0xff}, 4},
       CONVERT_ALL,
       -65536,
