@@ -378,6 +378,9 @@ an int64_t or uint64_t. On the wire, though, only values outside
 to -(2^63)-1 fit in major type 1 but not in any C integer type; see
 the discussion of 65-bit negative numbers below.
 
+Note that most protocols use small integers so the QCBOR bignum
+APIs are rarely needed.
+
 ## Negative Bignums {#NegativeBignums}
 
 Tag number 2 marks a positive bignum and tag number 3 a negative one.
@@ -468,6 +471,146 @@ This is because of their definition, not because of preferred
 serialization of a bignum mantissa even though it looks like 
 it. Thus, even if preferred serialization is in force, it
 is OK for a bignum in the mantissa 
+
+## "Borrowed" Bignum Tag Content {#BignumBorrowedContent}
+
+Like QCBOR's other tag encoding and decoding functions, the bignum
+functions can operate on borrowed tag content: the tag content without
+the tag number (see @ref BorrowingTagContent). Borrowing raises two
+issues specific to bignums: the sign, and the loss of type
+information.
+
+### The Sign
+
+Normally the tag number, 2 or 3, carries the sign. With borrowed tag
+content there is no tag number, so nothing in the byte string says
+whether the value is negative. A protocol that uses borrowed bignum
+content must therefore either specify that the sign is always the
+same, typically positive, or carry the sign some other way. Either
+way, the application supplies the sign to QCBOR.
+
+On encode, QCBOREncode_AddTBigNumber() with
+@ref QCBOR_ENCODE_AS_BORROWED uses the sign to decide whether to apply
+the offset-of-one, but writes no tag number.
+QCBOREncode_AddTBigNumberNoPreferred() does the same.
+QCBOREncode_AddTBigNumberRaw() with
+@ref QCBOR_ENCODE_AS_BORROWED ignores the sign, since it applies no
+offset.
+
+On decode, QCBORDecode_GetTBigNumber() with
+@ref QCBOR_TAG_REQUIREMENT_NOT_A_TAG takes the sign as an input rather
+than returning it, so that it knows whether to apply the
+offset-of-one. With @ref QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG, the sign
+is an input that is replaced by the tag's sign if the item turns out
+to be tagged. QCBORDecode_GetTBigNumberRaw() always reports borrowed
+content as positive; the caller applies the protocol's sign.
+
+A protocol item that uses borrowed content may also be subject to
+preferred-plus serialization or RFC 8949 core deterministic encoding.
+Integer unification then applies: a value in the range of major types
+0 and 1 is encoded as an integer, and anything else as a byte string.
+A decoder can tell the two forms apart. In the integer form the major
+type carries the sign, so on encode the sign selects major type 0 or
+1, and on decode the sign comes from the data rather than from the
+caller. Only the byte-string form depends on the protocol's sign. Such
+an item should be defined as either an integer or a byte string (CDDL
+`int / bstr`), not a byte string only.
+
+If the protocol carries the sign in another item, it should say what
+happens when that sign and the major type disagree. If it fixes the
+sign as positive, the application should check that a decoded integer
+isn't negative.
+
+### Type Information
+
+Some protocols use the type of a data item to convey information or
+to tell it apart from its neighbors. For example, a position in an
+array might hold either a byte-string hash or a number, with the type
+telling the decoder which it is. Or a protocol might use the
+difference between an integer and a float to indicate units of
+measurement.
+
+Borrowed bignum content gives up most of this. A borrowed bignum is a
+bare byte string, or under preferred serialization a bare integer or
+byte string. These are two of the most common types, so a borrowed
+bignum can't share a position with other byte strings or integers.
+
+Explicit tagging helps only partly. A tag distinguishes a bignum from
+a plain byte string, but under preferred serialization a small value
+is still a bare integer. In any case, a protocol can't give a bignum a
+different meaning from an integer with the same value (see Basics).
+
+
+## Bignums in Protocols
+
+From a protocol's point of view, a bignum field takes one of four
+forms. Two choices decide which: whether the field is explicitly
+tagged or uses borrowed tag content, and whether preferred
+serialization applies. The protocol design should say explicitly
+whether the field uses an explicit tag and, for borrowed content, how the sign
+is determined. The serialization may also be set by the design, or it
+may come from the context the protocol is used in, such as a larger
+protocol that requires preferred or deterministic serialization.
+
+The examples use 5, which fits in major type 0, and
+-18446744073709551618, which is -(2^64)-2 and has tag content
+0x010000000000000001.
+
+### Preferred, Explicitly Tag
+
+This is probably the most common and straightforward form. Note that
+the value appears as a plain integer, with no tag, whenever it fits in
+major type 0 or 1.
+
+- 5: `0x05`
+- -18446744073709551618: `0xc349010000000000000001`
+- Encode: QCBOREncode_AddTBigNumber() with @ref QCBOR_ENCODE_AS_TAG.
+- Decode: QCBORDecode_GetTBigNumber() with
+  @ref QCBOR_TAG_REQUIREMENT_TAG.
+
+### Preferred, Borrowed
+
+The field is an integer when the value fits in major type 0 or 1, and
+a byte string otherwise. The integer form carries its own sign; the
+protocol must say how the sign is determined for the byte-string form.
+
+- 5: `0x05`
+- -18446744073709551618: `0x49010000000000000001`, negative by the
+  protocol's rule
+- Encode: QCBOREncode_AddTBigNumber() with
+  @ref QCBOR_ENCODE_AS_BORROWED.
+- Decode: QCBORDecode_GetTBigNumber() with
+  @ref QCBOR_TAG_REQUIREMENT_NOT_A_TAG. The sign is an input for the
+  byte-string form.
+
+### Non-Preferred, Explicitly Tag
+
+The field is always a bignum tag; major types 0 and 1 never appear.
+
+- 5: `0xc24105`
+- -18446744073709551618: `0xc349010000000000000001`
+- Encode: QCBOREncode_AddTBigNumberNoPreferred() with
+  @ref QCBOR_ENCODE_AS_TAG, or QCBOREncode_AddTBigNumberRaw() if the
+  caller applies the offset-of-one.
+- Decode: QCBORDecode_GetTBigNumber(), which also accepts the integer
+  form, or QCBORDecode_GetTBigNumberRaw(), which doesn't. Either way,
+  the bignum conformance flag must be off.
+
+### Non-Preferred, Borrowed
+
+The field is always a byte string, with the sign given by the
+protocol.
+
+- 5: `0x4105`
+- -18446744073709551618: `0x49010000000000000001`, negative by the
+  protocol's rule
+- Encode: QCBOREncode_AddTBigNumberNoPreferred() with
+  @ref QCBOR_ENCODE_AS_BORROWED, or QCBOREncode_AddTBigNumberRaw() if
+  the caller applies the offset-of-one.
+- Decode: QCBORDecode_GetTBigNumber() or
+  QCBORDecode_GetTBigNumberRaw() with
+  @ref QCBOR_TAG_REQUIREMENT_NOT_A_TAG, with the bignum conformance
+  flag off.
 
 
 ## QCBOR APIs {#BignumAPIs}
@@ -639,38 +782,6 @@ decoding, not just bignums. Three of them matter for bignums:
 
 
 
-## "Borrowed" Bignum Tag Content {#BignumBorrowedContent}
-
-Like QCBOR's other tag encoding and decoding functions, the bignum
-functions can operate on borrowed tag content: the tag content without
-the tag number (see @ref BorrowingTagContent). For bignums this raises one significant issue, the
-sign. Normally the tag number, 2 or 3, carries the sign. With borrowed
-tag content there is no tag number, so nothing in the encoded byte
-string says whether the value is negative.
-
-A protocol that uses borrowed bignum content must therefore either
-specify that the sign is always the same, typically positive, or carry
-the sign some other way. Either way,
-the application supplies the sign to QCBOR.
-
-On encode, QCBOREncode_AddTBigNumber() uses the sign boolean to decide
-whether to apply the offset-of-one, but writes no tag number.
-
-On decode, QCBORDecode_GetTBigNumber() takes the sign boolean as an
-input rather than returning it as an output, so that it knows whether
-to apply the offset-of-one. 
-
-A protocol item that uses borrowed tag content may also be required
-to use preferred-plus serialization. This works because a decoder can
-tell the two forms apart: a value in the range of major types 0 and 1
-is encoded as an integer, and anything else as a byte string. In the
-integer form the major type carries the sign. So on encode the sign
-boolean also selects major type 0 or 1, and on decode the sign comes
-from the encoded data rather than from the caller. Only the byte string form
-depends on the sign the protocol specifies. Such an item should be
-defined as either an integer or a byte string, not a byte string
-only.
-
 ## Backwards Compatibility with QCBOR v1
 
 QCBOR v1 supports only the minimal pass through processing of big
@@ -689,4 +800,3 @@ QCBOREncode_AddTPositiveBignum() and QCBORDecode_GetBignum() are fully
 supported in v2. When QCBORDecode_BigNumTagCB() is installed for tags
 2 and 3 such as by calling QCBORDecode_CompatibilityV1(), QCBOR v2 big
 number behavior is 100% backwards compatible.
- 
