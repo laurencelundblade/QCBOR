@@ -5,18 +5,18 @@
 ## New Types
 
 CBOR allows for the definition of new data types beyond basic
-primitives like integers, strings, array and such. These new types can either be
+primitives of integers, strings, array and such. These new types can either be
 simple extensions of a primitive type with additional semantics or
-more complex structures involving large aggregations.
+complex aggregate structures.
 
 The mechanism for identifying these new types is called tagging.
 Tagging uses a simple unsigned integer to indicate that the following
 CBOR item is a different type.
 
-For example, when an encoded integer is preceeded by the encoded
+For example, when an encoded integer is preceeded by the
 tag number 1, the integer represents an epoch date.
 
-It's important to note that CBOR uses the word "tag" in an unusual
+Note that CBOR uses the word "tag" in an unusual
 way. In CBOR, a "tag" refers to the combination of the tag number and
 the tag content.  By the normal dictionary definition, a "tag" would
 be just a tag number, not an aggregation of tag number and tag content

@@ -640,6 +640,9 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
  * positive big number is different than a negative.
  *
  * See @ref Bignums for a useful overview of CBOR big numbers and
+ * This works whether or not QCBORDecode_BigNumTagCB() is installed
+ * to process tags 2 and 3.
+ *
  * QCBOR's support for them. See QCBOREncode_AddTBigNumber(), the
  * encode counter part for this. See also QCBORDecode_GetTBigNumberRaw().
  *
