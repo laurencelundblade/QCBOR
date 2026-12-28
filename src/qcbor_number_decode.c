@@ -705,6 +705,43 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pMe,
 
 
 
+static uint64_t
+QCBOR_Private_AbsoluteValue64(int64_t nMantissa)
+{
+   if(nMantissa >= 0) {
+      /* Positive case is straightforward */
+      return (uint64_t)nMantissa;
+   } else if(nMantissa != INT64_MIN) {
+      /* The common negative case. See next. */
+      return (uint64_t)-nMantissa;
+   } else {
+      /* int64_t and uint64_t are always two's complement per the
+       * C standard (and since QCBOR uses these it only works with
+       * two's complement, which is pretty much universal these
+       * days). The range of a negative two's complement integer is
+       * one more that than a positive, so the simple code above might
+       * not work all the time because you can't simply negate the
+       * value INT64_MIN because it can't be represented in an
+       * int64_t. -INT64_MIN can however be represented in a
+       * uint64_t. Some compilers seem to recognize this case for the
+       * above code and put the correct value in uMantissa, however
+       * they are not required to do this by the C standard. This next
+       * line does however work for all compilers.
+       *
+       * This does assume two's complement where -INT64_MIN ==
+       * INT64_MAX + 1 (which wouldn't be true for one's complement or
+       * sign and magnitude (but we know we're using two's complement
+       * because int64_t requires it)).
+       *
+       * See these, particularly the detailed commentary:
+       * https://stackoverflow.com/questions/54915742/does-c99-mandate-a-int64-t-type-be-available-always
+       * https://stackoverflow.com/questions/37301078/is-negating-int-min-undefined-behaviour
+       */
+      return (uint64_t)INT64_MAX+1;
+   }
+}
+
+
 #ifndef QCBOR_DISABLE_EXP_AND_MANTISSA
 
 /**
@@ -816,6 +853,8 @@ QCBOR_Private_Exponentitate2(const uint64_t uMantissa,
 }
 
 
+
+
 /**
  * @brief Exponentiate a signed mantissa and signed exponent to produce a signed result.
  *
@@ -841,37 +880,7 @@ QCBOR_Private_ExponentiateNN(const int64_t  nMantissa,
    uint64_t uMantissa;
 
    /* Take the absolute value and put it into an unsigned. */
-   if(nMantissa >= 0) {
-      /* Positive case is straightforward */
-      uMantissa = (uint64_t)nMantissa;
-   } else if(nMantissa != INT64_MIN) {
-      /* The common negative case. See next. */
-      uMantissa = (uint64_t)-nMantissa;
-   } else {
-      /* int64_t and uint64_t are always two's complement per the
-       * C standard (and since QCBOR uses these it only works with
-       * two's complement, which is pretty much universal these
-       * days). The range of a negative two's complement integer is
-       * one more that than a positive, so the simple code above might
-       * not work all the time because you can't simply negate the
-       * value INT64_MIN because it can't be represented in an
-       * int64_t. -INT64_MIN can however be represented in a
-       * uint64_t. Some compilers seem to recognize this case for the
-       * above code and put the correct value in uMantissa, however
-       * they are not required to do this by the C standard. This next
-       * line does however work for all compilers.
-       *
-       * This does assume two's complement where -INT64_MIN ==
-       * INT64_MAX + 1 (which wouldn't be true for one's complement or
-       * sign and magnitude (but we know we're using two's complement
-       * because int64_t requires it)).
-       *
-       * See these, particularly the detailed commentary:
-       * https://stackoverflow.com/questions/54915742/does-c99-mandate-a-int64-t-type-be-available-always
-       * https://stackoverflow.com/questions/37301078/is-negating-int-min-undefined-behaviour
-       */
-      uMantissa = (uint64_t)INT64_MAX+1;
-   }
+   uMantissa = QCBOR_Private_AbsoluteValue64(nMantissa);
 
    /* Call the exponentiator passed for either base 2 or base 10.
     * Here is where most of the overflow errors are caught. */
@@ -1965,7 +1974,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
          break;
 
       case QCBOR_TYPE_INT64:
-         uLen = QCBORDecode_Private_CountNonZeroBytes((uint64_t)ABSOLUTE_VALUE(Item.val.int64));
+         uLen = QCBORDecode_Private_CountNonZeroBytes(QCBOR_Private_AbsoluteValue64(Item.val.int64));
          break;
 
       case QCBOR_TYPE_UINT64:

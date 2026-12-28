@@ -497,8 +497,6 @@ QCBOR_Private_IsIndefLen(enum QCBORPrivateMajorType uMT)
 /* The number of elements in a C array of a particular type */
 #define C_ARRAY_COUNT(array, type) (sizeof(array)/sizeof(type))
 
-#define ABSOLUTE_VALUE(x) ((x) < 0 ? -(x) : (x))
-
 
 
 #ifdef __cplusplus

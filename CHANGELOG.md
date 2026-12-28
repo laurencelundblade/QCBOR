@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a tag content decoder was installed for tag 24 or 63. This includes use of
   QCBORDecode_CompatibilityV1(). QCBORDecode_EnterBstrWrappedFromMapN() and
   QCBORDecode_EnterBstrWrappedFromMapSZ() returned an error.
+- Fix sanitizer error at qcbor_number_decode.c:1964 for int64 conversion
 
 
 ## [2.0.0-beta.1] - 2026-11-18
