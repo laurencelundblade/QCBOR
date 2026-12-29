@@ -607,8 +607,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
  * @param[in] BigNumberBuf      The buffer to write the result into.
  * @param[out] pBigNumber       The decoded big number, most significant
  *                              byte first (network byte order).
- * @param[in,out] pbIsNegative  Set to true if the resulting big number
- *                              is negative.
+ * @param[in,out] pbIsNegative Always set on return to the sign of the decoded value. Unless @c uTagRequirement is @ref QCBOR_TAG_REQUIREMENT_TAG, it is also an input and must be set before the call to the sign the protocol specifies for borrowed content. The input is used only when the item is a byte string with no tag number; otherwise the sign comes from the tag number or from the major type of an integer.
  *
  * This decodes CBOR tag numbers 2 and 3, positive and negative big
  * numbers, as defined in [RFC 8949 section 3.4.3]
