@@ -2040,7 +2040,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
 static const uint64_t QCBORDecode_Private_BigNumberTagNumbers[] = {
    CBOR_TAG_POS_BIGNUM,
    CBOR_TAG_NEG_BIGNUM,
-   CBOR_TAG_POS_BIGNUM, /* Intentional dup for QCBORDecode_Private_BigNumberMain() */
+   CBOR_TAG_POS_BIGNUM, /* Intentional dup for QCBORDecode_Private_BigNumberTagList() */
    CBOR_TAG_INVALID64};
 
 static const uint8_t QCBORDecode_Private_BigNumberTypes[] = {
@@ -2049,14 +2049,52 @@ static const uint8_t QCBORDecode_Private_BigNumberTypes[] = {
    QCBOR_TYPE_NONE};
 
 /**
- * @brief Common processing for a big number tag.
+ * @brief Pick the tag numbers of interest for a big number.
  *
  * @param[in] uTagRequirement  See @ref QCBORDecodeTagReq.
- * @param[in] pItem            The item expected to be a big number.
- * @param[out] pBignumber          The returned big number
- * @param[out] pbIsNegative  The returned sign of the big number.
+ * @param[in] pbIsNegative     The caller's sign for borrowed content.
  *
- * Common processing for the big number tag. Mostly make sure
+ * @returns The list of tag numbers of interest to pass to
+ *          QCBORDecode_Private_ProcessTagItem().
+ *
+ * Borrowed tag content is decoded as the first tag number in the
+ * list of tag numbers of interest. QCBORDecode_Private_BigNumberTagNumbers
+ * has @ref CBOR_TAG_POS_BIGNUM at both the beginning and the end. If
+ * the pointer is to the beginning, positive is the default for
+ * borrowed content. If it is to the second entry, negative is the
+ * default. Either way both tag numbers are in the list, so an
+ * explicitly tagged big number gets the sign of its tag number.
+ *
+ * When a tag is required, @c *pbIsNegative is only an output and the
+ * caller may not have set it, so it is not read. The additional tags
+ * flag is masked off so it doesn't hide a requirement for a tag.
+ */
+static const uint64_t *
+QCBORDecode_Private_BigNumberTagList(const enum QCBORDecodeTagReq uTagRequirement,
+                                     const bool                  *pbIsNegative)
+{
+   const uint64_t *puTagsOfInterest = QCBORDecode_Private_BigNumberTagNumbers;
+
+   if(((int)uTagRequirement & ~QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) != QCBOR_TAG_REQUIREMENT_TAG &&
+      *pbIsNegative) {
+      puTagsOfInterest++;
+   }
+
+   return puTagsOfInterest;
+}
+
+
+/**
+ * @brief Common processing for a bignum tag returned raw.
+ *
+ * @param[in] uTagRequirement   See @ref QCBORDecodeTagReq.
+ * @param[in] pItem             The item expected to be a big number.
+ * @param[out] pBignumber       The returned big number.
+ * @param[in,out] pbIsNegative  The sign of the big number. An input
+ *                              for borrowed content unless a tag is
+ *                              required. Always an output.
+ *
+ * Common processing for the bignum tag returned raw. Mostly make sure
  * the tag content is correct and copy forward any further other tag
  * numbers.
  */
@@ -2071,7 +2109,8 @@ QCBORDecode_Private_BigNumberRawMain(QCBORDecodeContext          *pMe,
    QCBORDecode_Private_ProcessTagItem(pMe,
                                       uTagRequirement,
                                       QCBORDecode_Private_BigNumberTypes,
-                                      QCBORDecode_Private_BigNumberTagNumbers,
+                                      QCBORDecode_Private_BigNumberTagList(uTagRequirement,
+                                                                           pbIsNegative),
                                       QCBORDecode_BigNumTagCB,
                                       NULL,
                                       uOffset,
@@ -2162,32 +2201,14 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
                                                                            uOffset,
                                                                            pItem);
    } else {
-      /* Must be a bignum (an error if not) */
-
-      const uint64_t *puTagsOfInterest = QCBORDecode_Private_BigNumberTagNumbers;
-
-      /* Don't know if bignum is explicitly tagged or borrowed yet,
-       * but get ready for borrowed by making the first entry, the
-       * default in the tag numbers of interest, the right one for the
-       * sign.  We also don't know if *pbIsNegative is input or output
-       * at this point, but assume it is input.
-       *
-       * When a tag is required, *pbIsNegative is only an output and
-       * the caller may not have set it, so don't read it.
-       */
-      if(uTagRequirement != QCBOR_TAG_REQUIREMENT_TAG && *pbIsNegative) {
-         /* QCBORDecode_Private_BigNumberTagNumbers has
-          * CBOR_TAG_POS_BIGNUM at both the beginning and end of the
-          * list. If the pointer is to the beginning, positive is the
-          * default for borrowed content, if to the second item
-          * negative is the default. */
-         puTagsOfInterest++;
-      }
-
+      /* Must be a bignum (an error if not). Don't know if it is
+       * explicitly tagged or borrowed yet, but get ready for borrowed
+       * by making the default tag number match the caller's sign. */
       QCBORDecode_Private_ProcessTagItem(pMe,
                                          uTagRequirement,
                                          QCBORDecode_Private_BigNumberTypes,
-                                         puTagsOfInterest,
+                                         QCBORDecode_Private_BigNumberTagList(uTagRequirement,
+                                                                              pbIsNegative),
                                          QCBORDecode_BigNumTagCB,
                                          NULL,
                                          uOffset,

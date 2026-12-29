@@ -599,23 +599,25 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
 
 
 /**
- * @brief Decode next item as a bignum encoded using preferred
- *        serialization.
+ * @brief Decode next item as a bignum encoded using preferred serialization.
  *
  * @param[in] pCtx              The decode context.
  * @param[in] uTagRequirement   See @ref QCBORDecodeTagReq.
  * @param[in] BigNumberBuf      The buffer to write the result into.
  * @param[out] pBigNumber       The decoded big number, most significant
  *                              byte first (network byte order).
- * @param[in,out] pbIsNegative Always set on return to the sign of the decoded value. Unless @c uTagRequirement is @ref QCBOR_TAG_REQUIREMENT_TAG, it is also an input and must be set before the call to the sign the protocol specifies for borrowed content. The input is used only when the item is a byte string with no tag number; otherwise the sign comes from the tag number or from the major type of an integer.
+ * @param[in,out] pbIsNegative  On success, set to the sign of the
+ *                              decoded value. Unless @c uTagRequirement
+ *                              is @ref QCBOR_TAG_REQUIREMENT_TAG, also
+ *                              an input that must be set before the
+ *                              call. See below.
  *
- * This decodes CBOR tag numbers 2 and 3, positive and negative big
- * numbers, as defined in [RFC 8949 section 3.4.3]
+ * This decodes CBOR tag numbers 2 and 3, positive and negative bignum,
+ * as defined in [RFC 8949 section 3.4.3]
  * (https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.3).  This
- * decodes preferred serialization described specifically for big
- * numbers.
+ * decodes preferred serialization described specifically for bignums.
  *
- * See QCBORDecode_PreferedBigNumber() which performs the bulk of this.
+ * See QCBORDecode_ProcessBigNumber() which performs the bulk of this.
  *
  * The type processing rules are as follows.
  *
@@ -627,16 +629,20 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
  * If @c uTagRequirement is @ref QCBOR_TAG_REQUIREMENT_TAG, this
  * expects a full tag 2 or tag 3 big number.
  *
- * If @c uTagRequreiement is @ref QCBOR_TAG_REQUIREMENT_NOT_A_TAG then
+ * If @c uTagRequirement is @ref QCBOR_TAG_REQUIREMENT_NOT_A_TAG then
  * this expects a byte string.
  *
  * If @ref QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG, then this will succeed on
  * either a byte string or a tag 2 or 3.
  *
- * If the item is a bare byte string, not a tag 2 or 3, then
- * @c pbIsNegative is an input parameter that determines the sign of the
- * big number. The sign must be known because the decoding of a
- * positive big number is different than a negative.
+ * @c *pbIsNegative is always set to the sign of the decoded value on
+ * success. Unless @c uTagRequirement is @ref QCBOR_TAG_REQUIREMENT_TAG,
+ * it is also an input and must be set before the call to the sign the
+ * protocol specifies for borrowed content. The input is used only when
+ * the item is a byte string with no tag number. Otherwise the sign
+ * comes from the tag number or from the major type of an integer.
+ * The sign must be known because the decoding of a positive big
+ * number is different than a negative.
  *
  * See @ref Bignums for a useful overview of CBOR big numbers and
  * This works whether or not QCBORDecode_BigNumTagCB() is installed
@@ -682,20 +688,35 @@ QCBORDecode_GetTBigNumberInMapSZ(QCBORDecodeContext   *pCtx,
  * @param[in] uTagRequirement  See @ref QCBORDecodeTagReq.
  * @param[out] pBigNumber      The decoded big number, most significant
  *                             byte first (network byte order).
- * @param[out] pbIsNegative    Is @c true if the big number is negative. This
- *                             is only valid when @c uTagRequirement is
- *                             @ref QCBOR_TAG_REQUIREMENT_TAG.
+ * @param[in,out] pbIsNegative On success, set to the sign of the
+ *                             big number. Unless @c uTagRequirement is
+ *                             @ref QCBOR_TAG_REQUIREMENT_TAG, also an
+ *                             input that must be set before the
+ *                             call. See below.
  *
  * This decodes CBOR tag numbers 2 and 3, positive and negative big
  * numbers, as defined in [RFC 8949 section 3.4.3]
  * (https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.3).
  *
- * This returns the unprocessed byte string representing the big number
+ * This returns the unprocessed byte string representing the bignum
  * directly. It does not remove leading zeros, process an empty string
  * as zero, nor apply the required the offset-of-one for negative big
- * numbers. It will error out on big numbers that have been encoded as
- * type 0 and 1 integers as required for big number preferred
+ * numbers. It will error out on bignum that have been encoded as
+ * type 0 and 1 integers as required for bignum preferred
  * serialization.
+ *
+ * @c *pbIsNegative is handled the same as for
+ * QCBORDecode_GetTBigNumber(). It is always set to the sign on
+ * success. Unless @c uTagRequirement is @ref QCBOR_TAG_REQUIREMENT_TAG,
+ * it is also an input and must be set before the call to the sign the
+ * protocol specifies for borrowed content. The input is used only when
+ * the item is a byte string with no tag number. Otherwise the sign
+ * comes from the tag number.
+ *
+ * With @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS set, this
+ * reports @ref QCBOR_ERR_NOT_PREFERRED_BIGNUM for a big number with
+ * leading zeros, an empty big number or one whose value fits in a
+ * type 0 or 1 integer.
  *
  * This is most useful when a big number library has been linked, and
  * it can be (trivially) used to perform the offset-of-one for
@@ -704,10 +725,10 @@ QCBORDecode_GetTBigNumberInMapSZ(QCBORDecodeContext   *pCtx,
  * This links in much less object code than QCBORDecode_GetTBigNumber().
  *
  * This does the same minimal processing as installing
- * QCBORDecode_BigNumTagCB() installed to handle @ref
- * CBOR_TAG_POS_BIGNUM and @ref CBOR_TAG_NEG_BIGNUM so
- * QCBORDecode_VGetNext() returns a @ref QCBORItem of type @ref
- * QCBOR_TYPE_POSBIGNUM or @ref QCBOR_TYPE_POSBIGNUM.
+ * QCBORDecode_BigNumTagCB() to handle @ref CBOR_TAG_POS_BIGNUM and
+ * @ref CBOR_TAG_NEG_BIGNUM so QCBORDecode_VGetNext() returns a
+ * @ref QCBORItem of type @ref QCBOR_TYPE_POSBIGNUM or
+ * @ref QCBOR_TYPE_NEGBIGNUM.
  * This processing includes the preferred-plus conformance checking
  * enabled by @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS.
  *

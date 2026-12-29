@@ -5741,6 +5741,53 @@ int32_t BignumTagTest(void)
       if(uErr == QCBOR_SUCCESS) {
          return MakeTestResultCode(1000, uSubTest + 4, uErr);
       }
+
+      /* For borrowed content the sign is an input, the same as
+       * QCBORDecode_GetTBigNumber(). It is echoed back as the output. */
+      bIsNegative = true;
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\x49\x01\x02\x03\x04\x05\x06\x07\x08\x09"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_NOT_A_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS ||
+         !bIsNegative ||
+         UsefulBuf_Compare(BigNumber, UsefulBuf_FROM_SZ_LITERAL("\x01\x02\x03\x04\x05\x06\x07\x08\x09"))) {
+         return MakeTestResultCode(1000, uSubTest + 5, uErr);
+      }
+
+      bIsNegative = false;
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\x49\x01\x02\x03\x04\x05\x06\x07\x08\x09"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_NOT_A_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS || bIsNegative) {
+         return MakeTestResultCode(1000, uSubTest + 6, uErr);
+      }
+
+      bIsNegative = true;
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\x49\x01\x02\x03\x04\x05\x06\x07\x08\x09"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS || !bIsNegative) {
+         return MakeTestResultCode(1000, uSubTest + 7, uErr);
+      }
+
+#ifndef QCBOR_DISABLE_TAGS
+      /* With an optional tag, a tag number overrides the input sign */
+      bIsNegative = true;
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\xc2\x49\x01\x02\x03\x04\x05\x06\x07\x08\x09"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS || bIsNegative) {
+         return MakeTestResultCode(1000, uSubTest + 8, uErr);
+      }
+
+      bIsNegative = false;
+      TagTestInit(&DCtx, UsefulBuf_FROM_SZ_LITERAL("\xc3\x49\x01\x02\x03\x04\x05\x06\x07\x08\x09"), nConfig);
+      QCBORDecode_GetTBigNumberRaw(&DCtx, QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG, &BigNumber, &bIsNegative);
+      uErr = QCBORDecode_GetError(&DCtx);
+      if(uErr != QCBOR_SUCCESS || !bIsNegative) {
+         return MakeTestResultCode(1000, uSubTest + 9, uErr);
+      }
+#endif /* ! QCBOR_DISABLE_TAGS */
    }
 
    return 0;

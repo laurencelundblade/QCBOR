@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   QCBORDecode_GetDoubleConvert() rounds more correctly and accurately.
 - QCBORDecode_GetDoubleConvert() no longer requires an FPU or a soft float
   library and works even with QCBOR_DISABLE_FLOAT_HW_USE
+- QCBORDecode_GetTBigNumberRaw() now handles the sign the same as
+  QCBORDecode_GetTBigNumber(). Unless the tag requirement is
+  QCBOR_TAG_REQUIREMENT_TAG, pbIsNegative is an input that gives the sign
+  of borrowed big number content. Previously borrowed content was always
+  reported as positive. Callers using QCBOR_TAG_REQUIREMENT_NOT_A_TAG or
+  QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG must now set pbIsNegative before the call.
 
 ### Fixed
 - Decoding with QCBOR_DECODE_MODE_DCBOR or QCBOR_DECODE_MODE_ONLY_REDUCED_FLOATS
@@ -42,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     QCBOR_TAG_REQUIREMENT_NOT_A_TAG.
   - QCBORDecode_GetTBigNumber() ignored unprocessed tag numbers on integers. It now
     returns an error.
+  - QCBORDecode_GetTBigNumber() could read pbIsNegative before it was set when the
+    tag requirement was QCBOR_TAG_REQUIREMENT_TAG combined with
+    QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS.
 - QCBORDecode_EnterBstrWrapped() returned success without entering the byte string
   when a tag content decoder was installed for tag 24 or 63. This includes use of
   QCBORDecode_CompatibilityV1(). QCBORDecode_EnterBstrWrappedFromMapN() and
