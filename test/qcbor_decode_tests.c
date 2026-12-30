@@ -17518,19 +17518,35 @@ int32_t BigMantissaNoDecoderTest(void)
       return MakeTestResultCode(1, 10, uErr);
    }
 
-   /* Known limitation: getting the mantissa's tag number moves the tag
-    * number cursor to the mantissa. With only the decimal fraction
-    * decoder installed, a tag number the caller consumed before the
-    * decimal fraction is then reported as unprocessed by
-    * QCBORDecode_GetNext(). This happens even for an integer mantissa.
-    * QCBORDecode_GetTDecimalFractionBigMantissa() and the ConvertAll()
-    * functions are not affected (see above). */
+   /* Getting the mantissa's tag number in the decimal fraction decoder
+    * must not disturb the check that the caller consumed the tag
+    * numbers before the decimal fraction. */
    QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spOuterTagDecFrac), QCBOR_DECODE_MODE_NORMAL);
    QCBORDecode_InstallTagDecoders(&DCtx, spExpMantissaOnlyDecoders, NULL);
    QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
    uErr = QCBORDecode_GetNext(&DCtx, &Item);
-   if(uErr != QCBOR_ERR_UNPROCESSED_TAG_NUMBER || uTagNumber != 55) {
+   if(uErr != QCBOR_SUCCESS || uTagNumber != 55 ||
+      Item.uDataType != QCBOR_TYPE_DECIMAL_FRACTION ||
+      Item.val.expAndMantissa.Mantissa.nInt != 25) {
       return MakeTestResultCode(1, 11, uErr);
+   }
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spOuterTagDecFracBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_InstallTagDecoders(&DCtx, spExpMantissaOnlyDecoders, NULL);
+   QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+   uErr = QCBORDecode_GetNext(&DCtx, &Item);
+   if(uErr != QCBOR_SUCCESS || uTagNumber != 55 ||
+      Item.uDataType != QCBOR_TYPE_DECIMAL_FRACTION_POS_BIGNUM ||
+      UsefulBuf_Compare(Item.val.expAndMantissa.Mantissa.bigNum, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBigMantMag))) {
+      return MakeTestResultCode(1, 12, uErr);
+   }
+
+   /* The outer tag number is still an error if not consumed */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spOuterTagDecFracBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_InstallTagDecoders(&DCtx, spExpMantissaOnlyDecoders, NULL);
+   uErr = QCBORDecode_GetNext(&DCtx, &Item);
+   if(uErr != QCBOR_ERR_UNPROCESSED_TAG_NUMBER) {
+      return MakeTestResultCode(1, 13, uErr);
    }
 
    return 0;

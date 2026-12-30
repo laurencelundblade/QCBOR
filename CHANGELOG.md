@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Decimal fractions and big floats with a big number mantissa failed to decode
     when QCBORDecode_BigNumTagCB() was not installed, which is the default in v2.
     A tag number on the mantissa other than 2 or 3 is now an error.
+- A tag content decoder that called QCBORDecode_GetNextTagNumber() on an item
+  in its content caused QCBORDecode_GetNext() to report the tag numbers the
+  caller had already consumed with QCBORDecode_VGetNextTagNumber() as
+  unprocessed.
 - QCBORDecode_EnterBstrWrapped() returned success without entering the byte string
   when a tag content decoder was installed for tag 24 or 63. This includes use of
   QCBORDecode_CompatibilityV1(). QCBORDecode_EnterBstrWrappedFromMapN() and
