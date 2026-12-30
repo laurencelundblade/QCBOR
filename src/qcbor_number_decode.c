@@ -1292,6 +1292,146 @@ Done:
 }
 
 
+#ifndef QCBOR_DISABLE_TAGS
+/**
+ * @brief Decode the tag content of a number.
+ *
+ * @param[in] pMe         The decode context.
+ * @param[in] uTagNumber  The tag number just consumed for @c pItem, or
+ *                        @ref CBOR_TAG_INVALID64 if it has none.
+ * @param[in,out] pItem   The tag content to decode.
+ *
+ * This handles explicitly tagged big numbers, decimal fractions and
+ * big floats that have not been handled by an installed tag content
+ * decoder. It is used by the ConvertAll() functions so they work
+ * whether or not the relevant tag content decoders are installed.
+ *
+ * @c uTagNumber must come from QCBORDecode_VGetNextTagNumber() or an
+ * InMap variant, and @c pItem must be the item fetched right after
+ * it. For decimal fractions and big floats, the array's elements are
+ * read next with QCBORDecode_GetNext(), so nothing may be decoded in
+ * between.
+ *
+ * This is a pass-through if @c uTagNumber is @ref CBOR_TAG_INVALID64.
+ * Otherwise it sets @ref QCBOR_ERR_UNEXPECTED_TAG_NUMBER if the tag
+ * number isn't for a convertible number. When
+ * QCBOR_DISABLE_EXP_AND_MANTISSA is defined, decimal fractions and big
+ * floats are passed through and the conversion reports
+ * @ref QCBOR_ERR_UNEXPECTED_TYPE.
+ */
+static void
+QCBORDecode_Private_VDecodeNumberTag(QCBORDecodeContext *pMe,
+                                    const uint64_t       uTagNumber,
+                                    QCBORItem           *pItem)
+{
+   QCBORError uErr;
+
+   if(QCBORDecode_GetError(pMe) != QCBOR_SUCCESS) {
+      return;
+   }
+
+   switch(uTagNumber) {
+      case CBOR_TAG_INVALID64:
+         /* No tag number. A plain number or one already decoded. */
+         return;
+
+      case CBOR_TAG_POS_BIGNUM:
+      case CBOR_TAG_NEG_BIGNUM:
+         uErr = QCBORDecode_BigNumTagCB(pMe, NULL, uTagNumber, pItem);
+         break;
+
+      case CBOR_TAG_DECIMAL_FRACTION:
+      case CBOR_TAG_BIGFLOAT:
+#ifndef QCBOR_DISABLE_EXP_AND_MANTISSA
+         uErr = QCBORDecode_ExpMantissaTagCB(pMe, NULL, uTagNumber, pItem);
+         break;
+#else /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+         /* Not supported. The item is left as an array, so the
+          * conversion reports QCBOR_ERR_UNEXPECTED_TYPE. */
+         return;
+#endif /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+
+      default:
+         uErr = QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
+         break;
+   }
+
+   QCBORDecode_SetError(pMe, uErr);
+}
+#endif /* ! QCBOR_DISABLE_TAGS */
+
+
+/**
+ * @brief Get the next item for the number ConvertAll() functions.
+ */
+static void
+QCBORDecode_Private_VGetNextNumber(QCBORDecodeContext *pMe, QCBORItem *pItem)
+{
+#ifndef QCBOR_DISABLE_TAGS
+   uint64_t uTagNumber;
+
+   /* This may or may not return a tag number. It's not an error
+    * either way, but it is an error if the tag number is for
+    * a tag that isn't a number. */
+   QCBORDecode_VGetNextTagNumber(pMe, &uTagNumber);
+   QCBORDecode_VGetNext(pMe, pItem);
+   QCBORDecode_Private_VDecodeNumberTag(pMe, uTagNumber, pItem);
+#else /* ! QCBOR_DISABLE_TAGS */
+   QCBORDecode_VGetNext(pMe, pItem);
+#endif /* ! QCBOR_DISABLE_TAGS */
+}
+
+
+/**
+ * @brief Get an item by integer label for the ConvertAll() functions.
+ */
+static void
+QCBORDecode_Private_GetNumberInMapN(QCBORDecodeContext *pMe,
+                                    const int64_t       nLabel,
+                                    QCBORItem          *pItem)
+{
+#ifndef QCBOR_DISABLE_TAGS
+   uint64_t    uTagNumber;
+   QCBORError  uErr;
+
+   uTagNumber = CBOR_TAG_INVALID64;
+   if(QCBORDecode_GetError(pMe) == QCBOR_SUCCESS) {
+      uErr = QCBORDecode_GetNextTagNumberInMapN(pMe, nLabel, &uTagNumber);
+      QCBORDecode_SetError(pMe, uErr);
+   }
+   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_VDecodeNumberTag(pMe, uTagNumber, pItem);
+#else /* ! QCBOR_DISABLE_TAGS */
+   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
+#endif /* ! QCBOR_DISABLE_TAGS */
+}
+
+
+/**
+ * @brief Get an item by string label for the ConvertAll() functions.
+ */
+static void
+QCBORDecode_Private_GetNumberInMapSZ(QCBORDecodeContext *pMe,
+                                     const char         *szLabel,
+                                     QCBORItem          *pItem)
+{
+#ifndef QCBOR_DISABLE_TAGS
+   uint64_t    uTagNumber;
+   QCBORError  uErr;
+
+   uTagNumber = CBOR_TAG_INVALID64;
+   if(QCBORDecode_GetError(pMe) == QCBOR_SUCCESS) {
+      uErr = QCBORDecode_GetNextTagNumberInMapSZ(pMe, szLabel, &uTagNumber);
+      QCBORDecode_SetError(pMe, uErr);
+   }
+   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_VDecodeNumberTag(pMe, uTagNumber, pItem);
+#else /* ! QCBOR_DISABLE_TAGS */
+   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
+#endif /* ! QCBOR_DISABLE_TAGS */
+}
+
+
 
 /* Public function, see qcbor/qcbor_number_decode.h */
 void
@@ -1303,7 +1443,10 @@ QCBORDecode_GetInt64ConvertAll(QCBORDecodeContext                  *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetInt64Convert(pMe, uConvertTypes, pnValue, &Item);
+   QCBORDecode_Private_VGetNextNumber(pMe, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertInt64(&Item, uConvertTypes, pnValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       /* The above conversion succeeded */
@@ -1327,17 +1470,16 @@ void
 QCBORDecode_GetInt64ConvertAllInMapN(QCBORDecodeContext                  *pMe,
                                      const int64_t                        nLabel,
                                      const enum QCBORDecodeNumberConvert  uConvertTypes,
-                                     int64_t                              *pnValue)
+                                     int64_t                             *pnValue)
 {
    QCBORItem Item;
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetInt64ConvertInMapN(pMe,
-                                             nLabel,
-                                             uConvertTypes,
-                                             pnValue,
-                                             &Item);
+   QCBORDecode_Private_GetNumberInMapN(pMe, nLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertInt64(&Item, uConvertTypes, pnValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1367,11 +1509,10 @@ QCBORDecode_GetInt64ConvertAllInMapSZ(QCBORDecodeContext                  *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetInt64ConvertInMapSZ(pMe,
-                                              szLabel,
-                                              uConvertTypes,
-                                              pnValue,
-                                              &Item);
+   QCBORDecode_Private_GetNumberInMapSZ(pMe, szLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertInt64(&Item, uConvertTypes, pnValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1507,7 +1648,10 @@ QCBORDecode_GetUInt64ConvertAll(QCBORDecodeContext                  *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetUInt64Convert(pMe, uConvertTypes, puValue, &Item);
+   QCBORDecode_Private_VGetNextNumber(pMe, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertUInt64(&Item, uConvertTypes, puValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       /* The above conversion succeeded */
@@ -1537,11 +1681,10 @@ QCBORDecode_GetUInt64ConvertAllInMapN(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetUInt64ConvertInMapN(pMe,
-                                              nLabel,
-                                              uConvertTypes,
-                                              puValue,
-                                              &Item);
+   QCBORDecode_Private_GetNumberInMapN(pMe, nLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertUInt64(&Item, uConvertTypes, puValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       /* The above conversion succeeded */
@@ -1571,11 +1714,10 @@ QCBORDecode_GetUInt64ConvertAllInMapSZ(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;\
 
-   QCBORDecode_Private_GetUInt64ConvertInMapSZ(pMe,
-                                               szLabel,
-                                               uConvertTypes,
-                                               puValue,
-                                               &Item);
+   QCBORDecode_Private_GetNumberInMapSZ(pMe, szLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertUInt64(&Item, uConvertTypes, puValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       /* The above conversion succeeded */
@@ -1715,7 +1857,10 @@ QCBORDecode_GetDoubleConvertAll(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetDoubleConvert(pMe, uConvertTypes, pdValue, &Item);
+   QCBORDecode_Private_VGetNextNumber(pMe, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertDouble(&Item, uConvertTypes, pdValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1745,11 +1890,10 @@ QCBORDecode_GetDoubleConvertAllInMapN(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetDoubleConvertInMapN(pMe,
-                                              nLabel,
-                                              uConvertTypes,
-                                              pdValue,
-                                              &Item);
+   QCBORDecode_Private_GetNumberInMapN(pMe, nLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertDouble(&Item, uConvertTypes, pdValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1778,11 +1922,10 @@ QCBORDecode_GetDoubleConvertAllInMapSZ(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetDoubleConvertInMapSZ(pMe,
-                                               szLabel,
-                                               uConvertTypes,
-                                               pdValue,
-                                               &Item);
+   QCBORDecode_Private_GetNumberInMapSZ(pMe, szLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertDouble(&Item, uConvertTypes, pdValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded

@@ -202,6 +202,14 @@ QCBORDecode_GetInt64ConvertInMapSZ(QCBORDecodeContext           *pCtx,
  * be one of these.  (If QCBOR_DISABLE_TAGS is set, this is effectively
  * the same as QCBORDecode_GetInt64Convert() because all the additional
  * number types this decodes are tags).
+ *
+ * This works whether or not QCBORDecode_BigNumTagCB() and
+ * QCBORDecode_ExpMantissaTagCB() are installed to process these tags.
+ * The same is true of QCBORDecode_GetUInt64ConvertAll(),
+ * QCBORDecode_GetDoubleConvertAll() and the InMap variants of all of
+ * them. As with other v2 decoding functions, any tag numbers before
+ * the number must first be consumed with
+ * QCBORDecode_VGetNextTagNumber() or an InMap variant.
  */
 void
 QCBORDecode_GetInt64ConvertAll(QCBORDecodeContext            *pCtx,

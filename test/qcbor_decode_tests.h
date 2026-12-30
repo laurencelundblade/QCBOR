@@ -196,6 +196,13 @@ int32_t BignumTagTest(void);
 
 
 /*
+ * The ConvertAll() functions decode tagged numbers without tag content
+ * decoders installed.
+ */
+int32_t ConvertAllNoDecoderTest(void);
+
+
+/*
  * Test decoding tags after some of the tag numbers have been consumed
  * with QCBORDecode_GetNextTagNumber().
  */

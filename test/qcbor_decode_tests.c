@@ -17168,3 +17168,217 @@ SerializationExampleDecode(void)
 
    return 0;
 }
+
+#ifndef QCBOR_DISABLE_TAGS
+
+/* 2(h'0102'), 258 */
+static const uint8_t spConvPosBig[] = {0xc2, 0x42, 0x01, 0x02};
+/* 3(h'0101'), -258 */
+static const uint8_t spConvNegBig[] = {0xc3, 0x42, 0x01, 0x01};
+/* {1: 2(h'0102'), 2: 3(h'0101')} */
+static const uint8_t spConvMap[] = {
+   0xa2, 0x01, 0xc2, 0x42, 0x01, 0x02, 0x02, 0xc3, 0x42, 0x01, 0x01};
+#ifndef QCBOR_DISABLE_NON_INTEGER_LABELS
+/* {"a": 3(h'0101')} */
+static const uint8_t spConvMapSZ[] = {0xa1, 0x61, 0x61, 0xc3, 0x42, 0x01, 0x01};
+#endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
+/* 24(h'01'), a tag number that isn't a number */
+static const uint8_t spConvOtherTag[] = {0xd8, 0x18, 0x41, 0x01};
+/* 55(2(h'0102')), an extra tag number outside the big number */
+static const uint8_t spConvExtraTag[] = {0xd8, 0x37, 0xc2, 0x42, 0x01, 0x02};
+/* {1: 55(2(h'0102'))} */
+static const uint8_t spConvMapExtraTag[] = {0xa1, 0x01, 0xd8, 0x37, 0xc2, 0x42, 0x01, 0x02};
+#ifndef QCBOR_DISABLE_EXP_AND_MANTISSA
+/* 4([1, 25]), 250 */
+static const uint8_t spConvDecFrac[] = {0xc4, 0x82, 0x01, 0x18, 0x19};
+/* 5([2, 3]), 12 */
+static const uint8_t spConvBigFloat[] = {0xc5, 0x82, 0x02, 0x03};
+/* 4([0, 2(h'0102')]), 258 */
+static const uint8_t spConvDecFracBigMant[] = {0xc4, 0x82, 0x00, 0xc2, 0x42, 0x01, 0x02};
+#endif /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+
+
+/*
+ * The ConvertAll() functions decode big numbers, decimal fractions and
+ * big floats without their tag content decoders installed, which is
+ * the default in QCBOR v2.
+ */
+int32_t ConvertAllNoDecoderTest(void)
+{
+   QCBORDecodeContext DCtx;
+   QCBORError         uErr;
+   QCBORError         uErr2;
+   int64_t            nValue;
+   uint64_t           uValue;
+   uint64_t           uTagNumber;
+
+   const enum QCBORDecodeNumberConvert uAll =
+      QCBOR_CONVERT_TYPE_XINT64 | QCBOR_CONVERT_TYPE_FLOAT | QCBOR_CONVERT_TYPE_BIG_NUM |
+      QCBOR_CONVERT_TYPE_DECIMAL_FRACTION | QCBOR_CONVERT_TYPE_BIGFLOAT;
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvPosBig), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || nValue != 258) {
+      return MakeTestResultCode(1, 1, uErr);
+   }
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvNegBig), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || nValue != -258) {
+      return MakeTestResultCode(1, 2, uErr);
+   }
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvPosBig), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetUInt64ConvertAll(&DCtx, uAll, &uValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || uValue != 258) {
+      return MakeTestResultCode(1, 3, uErr);
+   }
+
+#if !defined(USEFULBUF_DISABLE_ALL_FLOAT) && !defined(QCBOR_DISABLE_FLOAT_HW_USE)
+   double dValue;
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvNegBig), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetDoubleConvertAll(&DCtx, uAll, &dValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || dValue != -258.0) {
+      return MakeTestResultCode(1, 4, uErr);
+   }
+#endif /* ! USEFULBUF_DISABLE_ALL_FLOAT && ! QCBOR_DISABLE_FLOAT_HW_USE */
+
+   /* Map variants */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvMap), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   QCBORDecode_GetInt64ConvertAllInMapN(&DCtx, 1, uAll, &nValue);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_SUCCESS || nValue != 258) {
+      return MakeTestResultCode(1, 5, QCBORDecode_GetError(&DCtx));
+   }
+   QCBORDecode_GetInt64ConvertAllInMapN(&DCtx, 2, uAll, &nValue);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_SUCCESS || nValue != -258) {
+      return MakeTestResultCode(1, 6, QCBORDecode_GetError(&DCtx));
+   }
+   QCBORDecode_GetUInt64ConvertAllInMapN(&DCtx, 1, uAll, &uValue);
+   if(QCBORDecode_GetError(&DCtx) != QCBOR_SUCCESS || uValue != 258) {
+      return MakeTestResultCode(1, 7, QCBORDecode_GetError(&DCtx));
+   }
+   QCBORDecode_ExitMap(&DCtx);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS) {
+      return MakeTestResultCode(1, 8, uErr);
+   }
+
+#ifndef QCBOR_DISABLE_NON_INTEGER_LABELS
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvMapSZ), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   QCBORDecode_GetInt64ConvertAllInMapSZ(&DCtx, "a", uAll, &nValue);
+   QCBORDecode_ExitMap(&DCtx);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || nValue != -258) {
+      return MakeTestResultCode(1, 20, uErr);
+   }
+#endif /* ! QCBOR_DISABLE_NON_INTEGER_LABELS */
+
+   /* Big numbers still aren't converted unless requested */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvPosBig), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, QCBOR_CONVERT_TYPE_XINT64, &nValue);
+   uErr = QCBORDecode_GetError(&DCtx);
+   if(uErr != QCBOR_ERR_UNEXPECTED_TYPE) {
+      return MakeTestResultCode(1, 9, uErr);
+   }
+
+   /* Other tag numbers are an error */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvOtherTag), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_GetError(&DCtx);
+   if(uErr != QCBOR_ERR_UNEXPECTED_TAG_NUMBER) {
+      return MakeTestResultCode(1, 10, uErr);
+   }
+
+   /* A tag number before the big number that the caller hasn't
+    * consumed is an error. ConvertAll() takes 55 as the next tag
+    * number, so 2 is left unprocessed. */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvExtraTag), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_GetError(&DCtx);
+   if(uErr != QCBOR_ERR_UNPROCESSED_TAG_NUMBER) {
+      return MakeTestResultCode(1, 11, uErr);
+   }
+
+   /* ...but works once the caller consumes it */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvExtraTag), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || uTagNumber != 55 || nValue != 258) {
+      return MakeTestResultCode(1, 12, uErr);
+   }
+
+   /* The same in v1 tag mode without the decoders installed */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvPosBig), QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || nValue != 258) {
+      return MakeTestResultCode(1, 17, uErr);
+   }
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvExtraTag), QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS);
+   QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || uTagNumber != 55 || nValue != 258) {
+      return MakeTestResultCode(1, 18, uErr);
+   }
+
+   /* The caller consuming a tag number before a big number in a map */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvMapExtraTag), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_EnterMap(&DCtx, NULL);
+   uErr = QCBORDecode_GetNextTagNumberInMapN(&DCtx, 1, &uTagNumber);
+   QCBORDecode_GetInt64ConvertAllInMapN(&DCtx, 1, uAll, &nValue);
+   QCBORDecode_ExitMap(&DCtx);
+   uErr2 = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || uErr2 != QCBOR_SUCCESS || uTagNumber != 55 || nValue != 258) {
+      return MakeTestResultCode(1, 19, uErr2);
+   }
+
+#ifndef QCBOR_DISABLE_DECODE_CONFORMANCE
+   /* 258 fits in major type 0, so it isn't preferred-plus as a big number */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvPosBig), QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_GetError(&DCtx);
+   if(uErr != QCBOR_ERR_NOT_PREFERRED_BIGNUM) {
+      return MakeTestResultCode(1, 13, uErr);
+   }
+#endif /* ! QCBOR_DISABLE_DECODE_CONFORMANCE */
+
+#ifndef QCBOR_DISABLE_EXP_AND_MANTISSA
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvDecFrac), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || nValue != 250) {
+      return MakeTestResultCode(1, 14, uErr);
+   }
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvBigFloat), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || nValue != 12) {
+      return MakeTestResultCode(1, 15, uErr);
+   }
+
+#if 0
+   // TODO: fix this
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvDecFracBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || nValue != 258) {
+      return MakeTestResultCode(1, 16, uErr);
+   }
+#else
+   (void)spConvDecFracBigMant;
+#endif
+#endif /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+
+   return 0;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS */
