@@ -1597,6 +1597,24 @@ QCBORDecode_ExpMantissaTagCB(QCBORDecodeContext *pDecodeCtx,
    }
 
    /* --- Get the mantissa --- */
+#ifndef QCBOR_DISABLE_TAGS
+   /* A big number mantissa has tag number 2 or 3. Get it first so the
+    * mantissa decodes whether or not QCBORDecode_BigNumTagCB() is
+    * installed. If it is installed, the mantissa is already decoded
+    * and there is no tag number. */
+   uint64_t uMantissaTagNumber;
+   uReturn = QCBORDecode_GetNextTagNumber(pDecodeCtx, &uMantissaTagNumber);
+   if(uReturn != QCBOR_SUCCESS) {
+      goto Done;
+   }
+   if(uMantissaTagNumber != CBOR_TAG_INVALID64 &&
+      uMantissaTagNumber != CBOR_TAG_POS_BIGNUM &&
+      uMantissaTagNumber != CBOR_TAG_NEG_BIGNUM) {
+      /* Only a big number can be a tagged mantissa */
+      uReturn = QCBOR_ERR_BAD_EXP_AND_MANTISSA;
+      goto Done;
+   }
+#endif /* ! QCBOR_DISABLE_TAGS */
    uReturn = QCBORDecode_GetNext(pDecodeCtx, &MantissaItem);
    if(uReturn != QCBOR_SUCCESS) {
       goto Done;
@@ -1606,6 +1624,15 @@ QCBORDecode_ExpMantissaTagCB(QCBORDecodeContext *pDecodeCtx,
       uReturn = QCBOR_ERR_BAD_EXP_AND_MANTISSA;
       goto Done;
    }
+#ifndef QCBOR_DISABLE_TAGS
+   if(uMantissaTagNumber != CBOR_TAG_INVALID64) {
+      /* A big number mantissa not decoded by an installed decoder */
+      uReturn = QCBORDecode_BigNumTagCB(pDecodeCtx, NULL, uMantissaTagNumber, &MantissaItem);
+      if(uReturn != QCBOR_SUCCESS) {
+         goto Done;
+      }
+   }
+#endif /* ! QCBOR_DISABLE_TAGS */
    /* Stuff the mantissa data type into the item to send it up to the
     * the next level. */
    if(MantissaItem.uDataType == QCBOR_TYPE_INT64) {

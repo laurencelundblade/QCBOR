@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - QCBORDecode_GetTBigNumber() could read pbIsNegative before it was set when the
     tag requirement was QCBOR_TAG_REQUIREMENT_TAG combined with
     QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS.
+  - Decimal fractions and big floats with a big number mantissa failed to decode
+    when QCBORDecode_BigNumTagCB() was not installed, which is the default in v2.
+    A tag number on the mantissa other than 2 or 3 is now an error.
 - QCBORDecode_EnterBstrWrapped() returned success without entering the byte string
   when a tag content decoder was installed for tag 24 or 63. This includes use of
   QCBORDecode_CompatibilityV1(). QCBORDecode_EnterBstrWrappedFromMapN() and

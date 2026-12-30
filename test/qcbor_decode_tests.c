@@ -17365,20 +17365,175 @@ int32_t ConvertAllNoDecoderTest(void)
       return MakeTestResultCode(1, 15, uErr);
    }
 
-#if 0
-   // TODO: fix this
    QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spConvDecFracBigMant), QCBOR_DECODE_MODE_NORMAL);
    QCBORDecode_GetInt64ConvertAll(&DCtx, uAll, &nValue);
    uErr = QCBORDecode_Finish(&DCtx);
    if(uErr != QCBOR_SUCCESS || nValue != 258) {
       return MakeTestResultCode(1, 16, uErr);
    }
-#else
-   (void)spConvDecFracBigMant;
-#endif
 #endif /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
 
    return 0;
 }
 
 #endif /* ! QCBOR_DISABLE_TAGS */
+
+
+#if !defined(QCBOR_DISABLE_TAGS) && !defined(QCBOR_DISABLE_EXP_AND_MANTISSA)
+
+/* 4([-2, 2(h'010203040506070809')]) */
+static const uint8_t spDecFracPosBigMant[] = {
+   0xc4, 0x82, 0x21, 0xc2, 0x49, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09};
+
+/* 4([-2, 3(h'010203040506070809')]) */
+static const uint8_t spDecFracNegBigMant[] = {
+   0xc4, 0x82, 0x21, 0xc3, 0x49, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09};
+
+/* 5([-2, 2(h'010203040506070809')]) */
+static const uint8_t spBigFloatPosBigMant[] = {
+   0xc5, 0x82, 0x21, 0xc2, 0x49, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09};
+
+/* 4([-2, 2(h'05')]), a mantissa that isn't preferred-plus */
+static const uint8_t spDecFracSmallBigMant[] = {
+   0xc4, 0x82, 0x21, 0xc2, 0x41, 0x05};
+
+/* 4([-2, 55(2(h'010203040506070809'))]), a tag number on the mantissa
+ * that isn't for a big number */
+static const uint8_t spDecFracExtraTagMant[] = {
+   0xc4, 0x82, 0x21, 0xd8, 0x37, 0xc2, 0x49, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09};
+
+/* 55(4([-2, 2(h'010203040506070809')])), a tag number before the decimal fraction */
+static const uint8_t spOuterTagDecFracBigMant[] = {
+   0xd8, 0x37, 0xc4, 0x82, 0x21, 0xc2, 0x49, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09};
+
+/* 55(4([-2, 25])) */
+static const uint8_t spOuterTagDecFrac[] = {0xd8, 0x37, 0xc4, 0x82, 0x21, 0x18, 0x19};
+
+static const uint8_t spBigMantMag[]      = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09};
+static const uint8_t spBigMantMagPlus1[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0a};
+
+/* Only the decimal fraction decoder, not QCBORDecode_BigNumTagCB() */
+static const struct QCBORTagDecoderEntry spExpMantissaOnlyDecoders[] = {
+   {CBOR_TAG_DECIMAL_FRACTION, QCBORDecode_ExpMantissaTagCB},
+   {CBOR_TAG_INVALID64,        NULL}
+};
+
+
+/*
+ * Big number mantissas decode without QCBORDecode_BigNumTagCB()
+ * installed, which is the default in QCBOR v2.
+ */
+int32_t BigMantissaNoDecoderTest(void)
+{
+   QCBORDecodeContext DCtx;
+   QCBORItem          Item;
+   QCBORError         uErr;
+   UsefulBufC         Mantissa;
+   bool               bIsNegative;
+   int64_t            nExponent;
+   uint64_t           uTagNumber;
+   UsefulBuf_MAKE_STACK_UB(MantissaBuf, 20);
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spDecFracPosBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetTDecimalFractionBigMantissa(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, MantissaBuf, &Mantissa, &bIsNegative, &nExponent);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || bIsNegative || nExponent != -2 ||
+      UsefulBuf_Compare(Mantissa, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBigMantMag))) {
+      return MakeTestResultCode(1, 1, uErr);
+   }
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spDecFracNegBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetTDecimalFractionBigMantissa(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, MantissaBuf, &Mantissa, &bIsNegative, &nExponent);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || !bIsNegative || nExponent != -2 ||
+      UsefulBuf_Compare(Mantissa, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBigMantMagPlus1))) {
+      return MakeTestResultCode(1, 2, uErr);
+   }
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spDecFracNegBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetTDecimalFractionBigMantissaRaw(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, MantissaBuf, &Mantissa, &bIsNegative, &nExponent);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || !bIsNegative || nExponent != -2 ||
+      UsefulBuf_Compare(Mantissa, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBigMantMag))) {
+      return MakeTestResultCode(1, 3, uErr);
+   }
+
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBigFloatPosBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetTBigFloatBigMantissa(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, MantissaBuf, &Mantissa, &bIsNegative, &nExponent);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || bIsNegative || nExponent != -2 ||
+      UsefulBuf_Compare(Mantissa, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBigMantMag))) {
+      return MakeTestResultCode(1, 4, uErr);
+   }
+
+   /* A small big number mantissa is accepted without conformance checking */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spDecFracSmallBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetTDecimalFractionBigMantissa(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, MantissaBuf, &Mantissa, &bIsNegative, &nExponent);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || bIsNegative ||
+      UsefulBuf_Compare(Mantissa, UsefulBuf_FROM_SZ_LITERAL("\x05"))) {
+      return MakeTestResultCode(1, 5, uErr);
+   }
+
+#ifndef QCBOR_DISABLE_DECODE_CONFORMANCE
+   /* ...and rejected with it */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spDecFracSmallBigMant), QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS);
+   QCBORDecode_GetTDecimalFractionBigMantissa(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, MantissaBuf, &Mantissa, &bIsNegative, &nExponent);
+   uErr = QCBORDecode_GetError(&DCtx);
+   if(uErr != QCBOR_ERR_NOT_PREFERRED_BIGNUM) {
+      return MakeTestResultCode(1, 6, uErr);
+   }
+#endif /* ! QCBOR_DISABLE_DECODE_CONFORMANCE */
+
+   /* Only a big number can be a tagged mantissa */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spDecFracExtraTagMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_GetTDecimalFractionBigMantissa(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, MantissaBuf, &Mantissa, &bIsNegative, &nExponent);
+   uErr = QCBORDecode_GetError(&DCtx);
+   if(uErr != QCBOR_ERR_BAD_EXP_AND_MANTISSA) {
+      return MakeTestResultCode(1, 7, uErr);
+   }
+
+   /* QCBORDecode_GetNext() with only the decimal fraction decoder installed */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spDecFracPosBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_InstallTagDecoders(&DCtx, spExpMantissaOnlyDecoders, NULL);
+   uErr = QCBORDecode_GetNext(&DCtx, &Item);
+   if(uErr != QCBOR_SUCCESS ||
+      Item.uDataType != QCBOR_TYPE_DECIMAL_FRACTION_POS_BIGNUM ||
+      Item.val.expAndMantissa.nExponent != -2 ||
+      UsefulBuf_Compare(Item.val.expAndMantissa.Mantissa.bigNum, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBigMantMag))) {
+      return MakeTestResultCode(1, 8, uErr);
+   }
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS) {
+      return MakeTestResultCode(1, 9, uErr);
+   }
+
+   /* The caller consumes a tag number before the decimal fraction */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spOuterTagDecFracBigMant), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+   QCBORDecode_GetTDecimalFractionBigMantissa(&DCtx, QCBOR_TAG_REQUIREMENT_TAG, MantissaBuf, &Mantissa, &bIsNegative, &nExponent);
+   uErr = QCBORDecode_Finish(&DCtx);
+   if(uErr != QCBOR_SUCCESS || uTagNumber != 55 || bIsNegative ||
+      UsefulBuf_Compare(Mantissa, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spBigMantMag))) {
+      return MakeTestResultCode(1, 10, uErr);
+   }
+
+   /* Known limitation: getting the mantissa's tag number moves the tag
+    * number cursor to the mantissa. With only the decimal fraction
+    * decoder installed, a tag number the caller consumed before the
+    * decimal fraction is then reported as unprocessed by
+    * QCBORDecode_GetNext(). This happens even for an integer mantissa.
+    * QCBORDecode_GetTDecimalFractionBigMantissa() and the ConvertAll()
+    * functions are not affected (see above). */
+   QCBORDecode_Init(&DCtx, UsefulBuf_FROM_BYTE_ARRAY_LITERAL(spOuterTagDecFrac), QCBOR_DECODE_MODE_NORMAL);
+   QCBORDecode_InstallTagDecoders(&DCtx, spExpMantissaOnlyDecoders, NULL);
+   QCBORDecode_VGetNextTagNumber(&DCtx, &uTagNumber);
+   uErr = QCBORDecode_GetNext(&DCtx, &Item);
+   if(uErr != QCBOR_ERR_UNPROCESSED_TAG_NUMBER || uTagNumber != 55) {
+      return MakeTestResultCode(1, 11, uErr);
+   }
+
+   return 0;
+}
+
+#endif /* ! QCBOR_DISABLE_TAGS && ! QCBOR_DISABLE_EXP_AND_MANTISSA */
