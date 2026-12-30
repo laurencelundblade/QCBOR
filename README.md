@@ -30,8 +30,8 @@ Please file issues found with this release in GitHub.
   - QCBOR has always rejected input that isn't well-formed. These modes add
     checks beyond well-formedness.
 - **Improved number handling**
-  - Full support for preferred-plus serialization of big numbers, decimal
-    fractions and big floats.
+  - Full support for bignums, decimal fractions and big floats including
+    there serialization as preferred-plus.
   - Full support for 65-bit negative integers (down to -2^64).
 - **Encoding in low-memory environments**
   - Streamed encoding mode, so the encoded output doesn't have to fit

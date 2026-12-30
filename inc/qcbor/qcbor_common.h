@@ -555,6 +555,7 @@ typedef enum {
    /** Conformance checking requested, but not possible because it is disabled in some way. */
    QCBOR_ERR_CANT_CHECK_CONFORMANCE = 106,
 
+   /** A bignum is not encoded as required by @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS. */
    QCBOR_ERR_NOT_PREFERRED_BIGNUM = 107,
 
 
