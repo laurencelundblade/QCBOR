@@ -203,6 +203,10 @@ The official QCBOR commercial quality release (as of this writing) is
 QCBOR 1.7. It is very stable. Only small fixes and features additions have been
 made to it over the last years.
 
+Starting in 2026, AI, Claude in particular, is used to generate some
+of the changes and many of the test cases as can be seen in the GitHub
+history. All AI contributions are thoroughly and completely reviewed.
+
 QCBOR was originally developed by Qualcomm. It was [open sourced
 through CAF](https://source.codeaurora.org/quic/QCBOR/QCBOR/) with a
 permissive Linux license, September 2018 (thanks Qualcomm!).
