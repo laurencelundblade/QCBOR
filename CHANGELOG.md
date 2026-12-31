@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   QCBORDecode_CompatibilityV1(). QCBORDecode_EnterBstrWrappedFromMapN() and
   QCBORDecode_EnterBstrWrappedFromMapSZ() returned an error.
 - Fix sanitizer error at qcbor_number_decode.c:1964 for int64 conversion
+- Fix sanitizer error in QCBORDecode_ProcessBigNumber() negating INT64_MIN when
+  decoding -9223372036854775808 as a big number
 
 
 ## [2.0.0-beta.1] - 2026-11-18
