@@ -2017,7 +2017,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
          break;
 
       case QCBOR_TYPE_INT64:
-         /* Offset of 1 for negative numbers already performed */
+         /* Offset-of-one for negatives previously made on Item.val.int64 */
          uIntTmp = QCBOR_Private_AbsoluteValue64(Item.val.int64);
          *pBigNumber = QCBORDecode_Private_UIntToBigNumber(uIntTmp, BigNumberBuf);
          break;
