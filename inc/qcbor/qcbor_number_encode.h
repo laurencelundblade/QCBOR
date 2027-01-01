@@ -761,12 +761,12 @@ QCBOREncode_AddTBigFloatToMapN(QCBOREncodeContext *pCtx,
  * arbitrary precision.
  *
  *The big number will be offset by 1 if negative and preferred
- *serialization will be used (tag 0 and 1).
+ * serialization will be used (tag 0 and 1).
  *
  * If you want the big number to be copied straight through without
  * the conversion to type 0 and 1 integers and without the offset of 1
  * (and much smaller objet code) use
- * QCBOREncode_AddTBigFloatBigMantissa().
+ * QCBOREncode_AddTBigFloatBigMantissaRaw().
  *
  * See @ref expAndMantissa for decoded representation.
  */
