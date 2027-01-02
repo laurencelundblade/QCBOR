@@ -462,7 +462,7 @@ typedef enum {
  * can't be returned as @ref QCBOR_TYPE_INT64 because they don't fit
  * in an int64_t. @c val.uint64 holds n, the major type 1 argument as
  * received, without the offset-of-one: the value is -1 - n (see
- * @ref NegativeBignums). Compute it carefully to avoid overflow, or
+ * @ref Negative65BitInts). Compute it carefully to avoid overflow, or
  * use QCBORDecode_ProcessBigNumber() to get it as a big number.
  * See QCBOREncode_AddNegativeUInt64() for a longer explanation
  * and warning. */
@@ -577,7 +577,7 @@ typedef enum {
  * a big number needs big number arithmetic and can make it one byte
  * longer. QCBORDecode_GetTDecimalFractionBigMantissa() and
  * QCBORDecode_GetTBigFloatBigMantissa() apply it. See
- * @ref NegativeBignums.
+ * @ref OffsetOfOne.
  *
  * Also see QCBOREncode_AddTDecimalFraction(),
  * QCBOREncode_AddTBigFloat(), QCBOREncode_AddTDecimalFractionBigMantissa()

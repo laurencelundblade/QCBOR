@@ -461,14 +461,9 @@ boolean; in the encoding it is the tag number, 2 for positive and 3
 for negative. Negative values are offset by one when encoded; see
 @ref NegativeBignums.
 
-CBOR has a unified integer number space. Bignums and the integers
-encoded as major types 0 and 1 all belong to it, so the way an integer
-is encoded or represented doesn't change its value. For example, the
-integer 5 can be encoded as 0x05 (major type 0) or as 0xc24105 (tag 2
-bignum). In a QCBOR API it might be an int64_t holding 5 or a one-byte
-byte string containing 0x05. In every case the value is 5.
-Floating-point values are a separate number space, so 5.0 is not the
-same value.
+Bignums are part of CBOR's single integer space, along with major
+types 0 and 1, so a bignum and an integer with the same value are the
+same value; see @ref IntegerUnification.
 
 This has two consequences. First, a CBOR-based protocol can't attach
 any meaning to whether an integer was encoded as major type 0 or 1 or
@@ -482,7 +477,7 @@ application needs. Use the bignum APIs for values that don't fit in
 an int64_t or uint64_t. On the wire, though, only values outside
 -(2^64) to (2^64)-1 actually need a bignum. The values from -(2^64)
 to -(2^63)-1 fit in major type 1 but not in any C integer type; see
-the discussion of 65-bit negative numbers in @ref BignumPreferred.
+@ref Negative65BitInts.
 
 Most protocols use only small integers, so the QCBOR bignum APIs are
 rarely needed.
@@ -495,9 +490,8 @@ For tag 2, the byte string is the magnitude (absolute value), so 256
 encodes as 0xc2420100.
 
 For tag 3, as for major type 1, a byte string holding n represents
--1 - n. This is the negative number offset-of-one, or offset-of-one
-for short. Encoding subtracts one from the magnitude; decoding adds
-one.
+-1 - n. This is the offset-of-one; see @ref OffsetOfOne. Encoding
+subtracts one from the magnitude; decoding adds one.
 
 The bignum decoding APIs that apply the offset-of-one require an
 output buffer, because adding one makes the byte string one byte
@@ -529,7 +523,7 @@ and RFC 8949 (preferred and section 4.2.1). They are all deterministic by allowi
 
 - Any value in the range of major types 0 and 1, -(2^64) to (2^64)-1,
   is encoded as major type 0 or 1, never as a bignum. This is integer
-  unification.
+  unification; see @ref IntegerUnification.
 - The argument of major type 0 or 1 is encoded in the shortest form
   that holds it.
 - A bignum's byte string has no leading zeros.
@@ -552,11 +546,9 @@ changes the data model. Normally each CBOR tag is its own data type,
 but tags 2 and 3 are folded into the same integer number space as
 major types 0 and 1.
 
-Major type 1 can also encode integers that need 65 bits: 64 bits of
-magnitude plus a sign. These are the values from -(2^63)-1 down to
--(2^64), and they fit in neither an int64_t nor a uint64_t. Languages
-with built-in bignums, such as Python and Ruby, handle them naturally,
-but C does not, and CPUs have no instructions for them.
+Major type 1 can also encode 65-bit negative integers, the values
+from -(2^63)-1 down to -(2^64), which fit in neither an int64_t nor a
+uint64_t; see @ref Negative65BitInts.
 
 Preferred-plus serialization makes these values unavoidable. Because
 everything down to -(2^64) must be encoded as major type 1, an encoder
