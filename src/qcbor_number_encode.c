@@ -322,7 +322,8 @@ QCBOREncode_Private_SkipLeadingZeros(const UsefulBufC BigNumber)
    UsefulBufC NLZ;
    NLZ = UsefulBuf_SkipLeading(BigNumber, 0x00);
 
-   /* An all-zero string reduces to one 0, not an empty string. */
+   /* An all-zero string reduces to one 0, not an empty string.
+    * UsefulBuf_SkipLeading() leaves the pointer on its last zero. */
    if(NLZ.len == 0 &&
       BigNumber.len > 0 &&
       UsefulBufC_NTH_BYTE(BigNumber, 0) == 0x00) {

@@ -43,6 +43,8 @@
 
  when         who             what, where, why
  --------     ----            --------------------------------------------------
+ 12/31/2026   llundblade      UsefulBuf_SkipLeading() no longer returns a pointer
+                              past the end of its input.
  11/17/2026   fstosse         Correct documentation for UsefulOutBuf_Compare().
  11/30/2025   llundblade      Add streaming mode.
  11/10/2025   llundblade      Explicitly size integer literals (MSVC fix).
@@ -739,6 +741,11 @@ size_t UsefulBuf_FindBytes(UsefulBufC BytesToSearch, UsefulBufC BytesToFind);
  * @param[in] uByte  The  byte value.
  *
  * @return Substring with leading bytes with value @c uByte removed.
+ *
+ * The returned pointer is always within @c String. If every byte of
+ * @c String is @c uByte, the result is empty and its pointer is to the
+ * last byte of @c String. If @c String is empty, it is returned
+ * unchanged.
  */
 UsefulBufC UsefulBuf_SkipLeading(UsefulBufC String, uint8_t uByte);
 

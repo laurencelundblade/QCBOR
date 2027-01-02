@@ -240,6 +240,7 @@ EAT and CWT.
 * Harriet Wang -- CMO, logo design
 * Brian Sipos for lots of packaging, CI and release stuff 
 * Florian Stosse for bug fixez
+* dojut for absolute value sanitizer fix
 
 ### Copyright for this README
 

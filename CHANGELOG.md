@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG must now set pbIsNegative before the call.
 
 ### Fixed
+- UsefulBuf_SkipLeading() returned a pointer just past the end of its input
+  when every byte was skipped. It now returns an empty UsefulBufC that points
+  to the last byte. Without this fix QCBOREncode_AddTBigNumber(),
+  QCBOREncode_AddTBigNumberNoPreferred() and the big mantissa encoders read
+  one byte past the end of a big number made only of zero bytes, such as
+  h'0000', and encoded that byte in place of the zero.
 - Decoding with QCBOR_DECODE_MODE_DCBOR or QCBOR_DECODE_MODE_ONLY_REDUCED_FLOATS
   incorrectly rejected every half-precision float when it should not.  
 - Functions with a tag requirement argument, like QCBORDecode_GetTEpochDate(),
@@ -62,6 +68,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a tag content decoder was installed for tag 24 or 63. This includes use of
   QCBORDecode_CompatibilityV1(). QCBORDecode_EnterBstrWrappedFromMapN() and
   QCBORDecode_EnterBstrWrappedFromMapSZ() returned an error.
+- Fix sanitizer error at qcbor_number_decode.c:1964 for int64 conversion
+- Fix sanitizer error in QCBORDecode_ProcessBigNumber() negating INT64_MIN when
+  decoding -9223372036854775808 as a big number
 
 
 ## [2.0.0-beta.1] - 2026-11-18
