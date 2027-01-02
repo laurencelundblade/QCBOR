@@ -1,5 +1,114 @@
 @page Numbers Numbers
 
+
+# Integers {#Integers}
+
+## Integers Quick Start
+
+Integers that fit in an int64_t serve almost all use cases, though
+CBOR supports a larger range.
+
+QCBOREncode_AddInt64() and QCBORDecode_GetInt64() encode and decode
+an int64_t.
+
+QCBORDecode_VGetNext() works too. If the integer fits in an int64_t,
+it is returned as a @ref QCBORItem of type @ref QCBOR_TYPE_INT64.
+
+
+## A Single Unified Integer Space {#IntegerUnification}
+
+CBOR has a single, unlimited integer space. This is hard to see in
+RFC 8949, but it is there, and the CBOR community agrees on it. QCBOR
+calls this "integer unification."
+
+It corresponds the integers as defined by mathematics and denoted by Z.
+
+This fits languages like Python and Ruby, which also have a single
+integer space, very well. It is messy for C, and so also for QCBOR.
+
+Understanding integer unification requires the distinction between
+the data model and serialization. Take the number 5. In the data
+model there is only the value 5, but CBOR has several ways to
+serialize it, and all of them yield the same value, 5.
+Floating-point is not part of this space, so 5 and 5.0 are not the
+same value. See draft-ietf-cbor-serialization and @ref Serialization
+for a fuller explanation.
+
+CBOR serializes the integer space with major types 0 and 1 and
+bignums (tags 2 and 3). This is where it gets messy: CBOR's types
+don't map exactly onto C's types, and C has no standard
+representation for bignums.
+
+
+## Offset-of-One for Negative Integers {#OffsetOfOne}
+
+The integer data model has only one zero; there is no negative zero.
+CBOR's integer serialization has no negative zero either, unlike CBOR
+floating-point, which follows IEEE 754 and has one.
+
+To achieve this, CBOR offsets negative values by one when it
+serializes them. QCBOR calls this the offset-of-one. In major type 1,
+an argument n represents the value -1 - n:
+
+| Value    | n         | Encoded              |
+| :------- | :-------- | :------------------- |
+| -1       | 0         | 0x20                 |
+| -256     | 255       | 0x38ff               |
+| -(2^64)  | (2^64)-1  | 0x3bffffffffffffffff |
+
+When encoding 1 is subtracted. When decoding 1 is added.
+
+QCBOR handles the offset-of-one for you in most APIs. It shows up only
+for 65-bit negative integers and negative bignums; see
+@ref Negative65BitInts and @ref NegativeBignums.
+
+
+## 65-Bit Negative Integers {#Negative65BitInts}
+
+Most CPUs and C implementations represent signed integers in two's
+complement, and C also has unsigned integers. The argument of CBOR
+major types 0 and 1 is at most 64 bits, so this section is about
+64-bit integers.
+
+In a way, CBOR integers are 65 bits: a sign bit plus a 64-bit
+magnitude. That doesn't match the natural types of most CPUs or of C.
+
+QCBORDecode_VGetNext() returns major types 0 and 1 as follows:
+
+1. A value that fits in an int64_t, from -(2^63) to (2^63)-1, is
+   returned as @ref QCBOR_TYPE_INT64.
+2. A value that fits in a uint64_t, from 2^63 to (2^64)-1, is
+   returned as @ref QCBOR_TYPE_UINT64.
+3. What remains is -(2^63)-1 down to -(2^64). These values are
+   returned as @ref QCBOR_TYPE_65BIT_NEG_INT: a uint64_t in
+   @c val.uint64, with the type indicating that it is negative. The
+   offset-of-one is NOT applied, so @c val.uint64 holds n, and the
+   value is -1 - n.
+
+For encoding, QCBOREncode_AddUInt64() covers the uint64_t range, and
+QCBOREncode_AddNegativeUInt64() takes n for the 65-bit range, the
+same form the decoder returns.
+
+Implementations of protocols that only need the range of an int64_t
+can treat the other two types as out-of-range errors.
+QCBORDecode_GetInt64() does this.
+
+TODO: improve above text
+
+## Bignums
+
+Tags 2 and 3 fill out the rest of the integer space. Note that they
+can also encode the same values as major types 0 and 1. They are
+discussed in @ref Bignums.
+
+
+## Integer Unification in RFC 8949
+
+TODO: explain Section 3.4.3
+
+
+
+
 # Floating-Point {#Floating-Point}
 
 ## Floating-Point Quick start
