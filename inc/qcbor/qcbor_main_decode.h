@@ -352,22 +352,15 @@ typedef enum {
  *  is in @c val.string.  */
 #define QCBOR_TYPE_TEXT_STRING    7
 
-/** Type for a positive big number. Data is in @c val.bignum, a
- *  pointer and a length. See QCBORDecode_StringsTagCB()
- *  and @ref CBOR_TAG_POS_BIGNUM. */
+/** Type for a positive big number. Data is in @c val.bigNum, a
+ *  pointer and a length, holding the magnitude. See
+ *  QCBORDecode_BigNumTagCB() and @ref CBOR_TAG_POS_BIGNUM. */
 #define QCBOR_TYPE_POSBIGNUM      9
 
-/** Type for a negative big number. Data is in @c val.bignum, a
- *  pointer and a length. Type 1 integers in the range of [-2^64,
- *  -2^63 - 1] are returned in this type.  One must be subtracted from
- *  what is returned to get the actual value. This is because of the
- *  way CBOR negative numbers are represented. QCBOR doesn't do this
- *  because it can't be done without storage allocation and QCBOR
- *  avoids storage allocation for the most part.  For example, if 1 is
- *  subtraced from a negative big number that is the two bytes 0xff
- *  0xff, the result would be 0x01 0x00 0x00, one byte longer than
- *  what was received. See QCBORDecode_StringsTagCB(). and
- *  @ref  CBOR_TAG_NEG_BIGNUM. */
+/** Type for a negative big number. Data is in @c val.bigNum, a
+ *  pointer and a length. It is the tag content n as received, without
+ *  the required offset-of-one described in @ref NegativeBignums.
+ *  See QCBORDecode_BigNumTagCB() and @ref CBOR_TAG_NEG_BIGNUM. */
 #define QCBOR_TYPE_NEGBIGNUM     10
 
 /** Type for [RFC 3339](https://tools.ietf.org/html/rfc3339) date
@@ -404,12 +397,16 @@ typedef enum {
  *  QCBOREncode_AddTDecimalFractionBigMantissa(). */
 #define QCBOR_TYPE_DECIMAL_FRACTION_NEG_BIGNUM 16
 
-/** A decimal fraction made of decimal exponent and positive
- * uint64_t . See QCBOREncode_AddTDecimalFractionBigMantissa(). */
+/** A decimal fraction made of decimal exponent and a positive
+ *  mantissa from @c INT64_MAX + 1 to @c UINT64_MAX in
+ *  @c Mantissa.uInt. See @ref expAndMantissa and
+ *  QCBOREncode_AddTDecimalFractionBigMantissa(). */
 #define QCBOR_TYPE_DECIMAL_FRACTION_POS_U64    79
 
-/** A decimal fraction made of decimal exponent and negative big
- *  number mantissa. See @ref expAndMantissa and
+/** A decimal fraction made of decimal exponent and a 65-bit
+ *  negative mantissa, from -(2^63) - 1 to -(2^64). @c Mantissa.uInt
+ *  holds n, without the offset-of-one, as for
+ *  @ref QCBOR_TYPE_65BIT_NEG_INT. See @ref expAndMantissa and
  *  QCBOREncode_AddTDecimalFractionBigMantissa(). */
 #define QCBOR_TYPE_DECIMAL_FRACTION_NEG_U64    80
 
@@ -430,13 +427,16 @@ typedef enum {
 #define QCBOR_TYPE_BIGFLOAT_NEG_BIGMANTISSA    19
 #define QCBOR_TYPE_BIGFLOAT_NEG_BIGNUM         19
 
-/** A floating-point number made of base-2 exponent and positive big
- *  number mantissa.  See @ref expAndMantissa and
+/** A floating-point number made of base-2 exponent and a positive
+ *  mantissa from @c INT64_MAX + 1 to @c UINT64_MAX in
+ *  @c Mantissa.uInt. See @ref expAndMantissa and
  *  QCBOREncode_AddTBigFloatBigMantissa(). */
 #define QCBOR_TYPE_BIGFLOAT_POS_U64MANTISSA    82
 
-/** A floating-point number made of base-2 exponent and negative big
- *  number mantissa.  See @ref expAndMantissa and
+/** A floating-point number made of base-2 exponent and a 65-bit
+ *  negative mantissa, from -(2^63) - 1 to -(2^64). @c Mantissa.uInt
+ *  holds n, without the offset-of-one as for
+ *  @ref QCBOR_TYPE_65BIT_NEG_INT. See @ref expAndMantissa and
  *  QCBOREncode_AddTBigFloatBigMantissa(). */
 #define QCBOR_TYPE_BIGFLOAT_NEG_U64MANTISSA    83
 
@@ -458,11 +458,12 @@ typedef enum {
 /** Type for a double floating-point number. Data is in @c val.dfnum. See @ref Floating-Point-Decode. */
 #define QCBOR_TYPE_DOUBLE        27
 
-/** Special type for integers between -2^63 - 1 to -2^64 that
+/** Special type for integers from -(2^63) - 1 down to -(2^64) that
  * can't be returned as @ref QCBOR_TYPE_INT64 because they don't fit
- * in an int64_t. The value is returned in @c val.uint64, but this
- * isn't the number transmitted. Do this arithmatic (carefully to
- * avoid over/underflow) to get the value transmitted: - val.uint64 - 1.
+ * in an int64_t. @c val.uint64 holds n, the major type 1 argument as
+ * received, without the offset-of-one: the value is -1 - n (see
+ * @ref NegativeBignums). Compute it carefully to avoid overflow, or
+ * use QCBORDecode_ProcessBigNumber() to get it as a big number.
  * See QCBOREncode_AddNegativeUInt64() for a longer explanation
  * and warning. */
 #define QCBOR_TYPE_65BIT_NEG_INT 28
@@ -560,18 +561,27 @@ typedef enum {
  * in @ref QCBORItem which might be @ref QCBOR_TYPE_DECIMAL_FRACTION,
  * @ref QCBOR_TYPE_BIGFLOAT, ...
  *
- * When @c Mantissa is @c int64_t, it represents the true value of the
- * mantissa with the offset of 1 for CBOR negative values
- * applied. When it is a negative big number
- * (@ref QCBOR_TYPE_DECIMAL_FRACTION_NEG_BIGNUM or
- * @ref QCBOR_TYPE_BIGFLOAT_NEG_BIGMANTISSA), the offset of 1 has NOT been
- * applied (doing so requires somewhat complex big number arithmetic
- * and may increase the length of the big number). To get the correct
- * value @c bigNum must be incremented by one before use.
+ * When @c Mantissa is @c nInt, it is the true value of the mantissa,
+ * with the offset-of-one for CBOR negative integers applied. When it
+ * is @c uInt for a positive mantissa
+ * (@ref QCBOR_TYPE_DECIMAL_FRACTION_POS_U64 or
+ * @ref QCBOR_TYPE_BIGFLOAT_POS_U64MANTISSA), it is also the true
+ * value.
+ *
+ * The offset-of-one is NOT applied to a negative mantissa that is a
+ * big number (@ref QCBOR_TYPE_DECIMAL_FRACTION_NEG_BIGNUM or
+ * @ref QCBOR_TYPE_BIGFLOAT_NEG_BIGMANTISSA) or a 65-bit negative
+ * integer (@ref QCBOR_TYPE_DECIMAL_FRACTION_NEG_U64 or
+ * @ref QCBOR_TYPE_BIGFLOAT_NEG_U64MANTISSA). @c bigNum or @c uInt
+ * holds n, and the mantissa is -1 - n. Applying the offset-of-one to
+ * a big number needs big number arithmetic and can make it one byte
+ * longer. QCBORDecode_GetTDecimalFractionBigMantissa() and
+ * QCBORDecode_GetTBigFloatBigMantissa() apply it. See
+ * @ref NegativeBignums.
  *
  * Also see QCBOREncode_AddTDecimalFraction(),
- * QCBOREncode_AddTBigFloat(), QCBOREncode_AddTDecimalFractionBigNum()
- * and QCBOREncode_AddTBigFloatBigNum().
+ * QCBOREncode_AddTBigFloat(), QCBOREncode_AddTDecimalFractionBigMantissa()
+ * and QCBOREncode_AddTBigFloatBigMantissa().
  */
 typedef struct  {
    /** For big floats the exponent base is 2. For decimal fractions it is 10. */
@@ -686,7 +696,8 @@ typedef struct _QCBORItem {
       int64_t     epochDays;
 
       /** The value for @c uDataType @ref QCBOR_TYPE_POSBIGNUM and
-       * @ref QCBOR_TYPE_NEGBIGNUM.  */
+       * @ref QCBOR_TYPE_NEGBIGNUM. For a negative big number it is n,
+       * without the offset-of-one; see @ref QCBOR_TYPE_NEGBIGNUM. */
       UsefulBufC  bigNum;
 
       /** See @ref QCBOR_TYPE_UKNOWN_SIMPLE */
