@@ -523,8 +523,10 @@ QCBORDecode_GetDoubleConvertAllInMapSZ(QCBORDecodeContext                 *pCtx,
  * down to -(2^64) may exceed the 52-bit precision of IEEE 754
  * doubles. CBOR can encode these values with full 64-bit precision,
  * so they are returned with type @ref QCBOR_TYPE_65BIT_NEG_INT. Note
- * that the type @ref QCBOR_TYPE_65BIT_NEG_INT needs additional
- * processing before use, such as that provided by
+ * that @c val.uint64 of @ref QCBOR_TYPE_65BIT_NEG_INT holds the
+ * magnitude minus one, without the offset-of-one (see
+ * @ref Negative65BitInts).
+ * It needs additional processing before use, such as that provided by
  * QCBORDecode_ProcessBigNumber().
  *
  * To give an example, the value -18446744073709551616 can't be
@@ -557,8 +559,10 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pCtx,
  * This exists to process a @ref QCBORItem that is expected to be a
  * big number encoded with preferred serialization. This will turn the
  * types listed in the table below into a big number. In particular it
- * will apply the offset-of-one needed to get the actual value for
- * @ref QCBOR_TYPE_NEGBIGNUM.  Leading zeros are removed. The value 0
+ * will apply the offset-of-one (see @ref NegativeBignums) needed to
+ * get the actual value for @ref QCBOR_TYPE_NEGBIGNUM,
+ * @ref QCBOR_TYPE_65BIT_NEG_INT and a negative
+ * @ref QCBOR_TYPE_BYTE_STRING.  Leading zeros are removed. The value 0
  * is always returned as a one-byte big number with the value 0x00.
  *
  * | Type |
@@ -578,9 +582,10 @@ QCBORDecode_GetNumberConvertPrecisely(QCBORDecodeContext *pCtx,
  * @c pBigNum.len reports the required length. Note that the size of
  * the output buffer, @c *pBigNumberBuf, should be 1 byte larger than
  * the size of the @c Item.val.bignum when the input @c Item is @ref
- * QCBOR_TYPE_NEGBIGNUM because the application of the offset-of-one
- * for negative numbers may have an arithmetic carry. A way to size
- * the output buffer is MIN(9, Item.val.bignum.len + 1). 9 comes from
+ * QCBOR_TYPE_NEGBIGNUM or a negative @ref QCBOR_TYPE_BYTE_STRING
+ * because the application of the offset-of-one for negative numbers
+ * may have an arithmetic carry. A way to size the output buffer is
+ * MAX(9, Item.val.bignum.len + 1). 9 comes from
  * the length of they type @ref QCBOR_TYPE_65BIT_NEG_INT plus the
  * possibility of an arithmetic carry.
  *
@@ -624,6 +629,13 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
  * as defined in [RFC 8949 section 3.4.3]
  * (https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.3).  This
  * decodes preferred serialization described specifically for bignums.
+ *
+ * The offset-of-one is applied for a negative value, so the result is
+ * the magnitude plus a sign (see @ref NegativeBignums). Because that
+ * can make the result one byte longer than the tag content,
+ * @c BigNumberBuf should be one byte longer than the largest tag
+ * content expected, and at least 9 bytes to hold -(2^64), which can
+ * arrive as a major type 1 integer (see @ref Negative65BitInts).
  *
  * See QCBORDecode_ProcessBigNumber() which performs the bulk of this.
  *
@@ -708,8 +720,10 @@ QCBORDecode_GetTBigNumberInMapSZ(QCBORDecodeContext   *pCtx,
  *
  * This returns the unprocessed byte string representing the bignum
  * directly. It does not remove leading zeros, process an empty string
- * as zero, nor apply the required the offset-of-one for negative big
- * numbers. It will error out on bignum that have been encoded as
+ * as zero, nor apply the offset-of-one for negative big numbers: for
+ * tag 3 it returns the magnitude minus one (see
+ * @ref NegativeBignums).
+ * It will error out on bignums that have been encoded as
  * type 0 and 1 integers as required for bignum preferred
  * serialization.
  *
@@ -743,7 +757,7 @@ QCBORDecode_GetTBigNumberInMapSZ(QCBORDecodeContext   *pCtx,
  * See @ref Bignums for a useful overview of CBOR big numbers and
  * QCBOR's support for them. See QCBOREncode_AddTBigNumberRaw() for
  * the encoding counter part. See QCBORDecode_GetTBigNumber() which
- * does perform the offset for negative numbers and handles preferred
+ * does apply the offset-of-one for negative numbers and handles preferred
  * serialization big numbers.
  *
  * Please see @ref Decode-Errors-Overview "Decode Errors Overview".
@@ -863,11 +877,13 @@ QCBORDecode_GetTDecimalFractionInMapSZ(QCBORDecodeContext    *pMe,
  * In the encoded CBOR, the mantissa may be a type 0 (positive
  * integer), type 1 (negative integer), type 2 tag 2 (positive big
  * number) or type 2 tag 3 (negative big number). This implementation
- * will convert all these to a big number. The limit to this
- * conversion is the size of @c MantissaBuffer.
+ * will convert all these to a big number, applying the offset-of-one
+ * to a negative mantissa so the result is the magnitude plus a sign
+ * (see @ref NegativeBignums). The limit to this conversion is the
+ * size of @c MantissaBuffer.
  *
  * See also QCBORDecode_GetTDecimalFractionBigMantissaRaw() which
- * is less object code but returns negative numbers offset by one.
+ * is less object code but doesn't apply the offset-of-one.
  *
  * See also QCBORDecode_GetInt64ConvertAll(),
  * QCBORDecode_GetUInt64ConvertAll() and
@@ -919,7 +935,11 @@ QCBORDecode_GetTDecimalFractionBigMantissaInMapSZ(QCBORDecodeContext    *pCtx,
  * @param[out] pnExponent      The base 10 exponent.
  *
  * This is the same as QCBORDecode_GetTDecimalFractionBigMantissa() except the
- * negative mantissas are NOT offset by one and this links in less object code.
+ * offset-of-one is NOT applied to a negative mantissa, and this links in
+ * less object code. A negative mantissa is returned as its magnitude
+ * minus one, whether it was encoded as a type 1 integer or a tag 3
+ * big number (see @ref NegativeBignums). For example, -3 is returned
+ * as 0x02.
  *
  * In the encoded CBOR, the mantissa may be a type 0 (positive
  * integer), type 1 (negative integer), type 2 tag 2 (positive big
@@ -1050,11 +1070,12 @@ QCBORDecode_GetTBigFloatInMapSZ(QCBORDecodeContext    *pCtx,
  * size of @c MantissaBuffer.
  *
  * The encoded mantissa may be an integer or a big number. The
- * standard CBOR offset of 1 for negative is applied, so the mantissa
- * can be used as returned.
+ * offset-of-one for a negative mantissa is applied (see
+ * @ref NegativeBignums), so the mantissa is the magnitude plus a sign
+ * and can be used as returned.
  *
  * See also QCBORDecode_GetTBigFloatBigMantissaRaw() which
- * is less object code but returns negative numbers offset by one.
+ * is less object code but doesn't apply the offset-of-one.
  *
  * See also @ref CBOR_TAG_BIGFLOAT,
  * QCBOREncode_AddTBigFloatBigNumber(), @ref QCBOR_TYPE_BIGFLOAT and
@@ -1091,7 +1112,7 @@ QCBORDecode_GetTBigFloatBigMantissaInMapSZ(QCBORDecodeContext    *pCtx,
 
 /**
  * @brief Decode the next item as a big float with a big number mantissa
- * with out offsetting the mantissa
+ * without the offset-of-one.
  *
  * @param[in] pCtx             The decode context.
  * @param[in] uTagRequirement  See @ref QCBORDecodeTagReq.
@@ -1105,10 +1126,12 @@ QCBORDecode_GetTBigFloatBigMantissaInMapSZ(QCBORDecodeContext    *pCtx,
  * size of @c MantissaBuffer.
  *
  * The encoded mantissa may be an integer or a big number.  The
- * standard CBOR offset of 1 for negative is NOT applied. If the ma
- * mantissa is negative, one must be added to get it's actual value.
+ * offset-of-one is NOT applied to a negative mantissa. A negative
+ * mantissa is returned as its magnitude minus one, whether it was
+ * encoded as a type 1 integer or a tag 3 big number (see
+ * @ref NegativeBignums). To get the magnitude, add one.
  *
- * Because this doesn't offset the negative big numbers, this links in
+ * Because this doesn't apply the offset-of-one, this links in
  * a lot less object code. It is suitable for uses where a big number
  * library is already linked in for other purposes as it can trivially
  * do the increment by one.
@@ -1345,6 +1368,9 @@ QCBORDecode_GetDecimalFractionInMapSZ(QCBORDecodeContext    *pMe,
  * @brief [Deprecated] Decode a decimal fraction with big number mantissa.
  * @deprecated. Use QCBORDecode_GetTDecimalFractionBigMantissaRaw() instead.
  *
+ * The offset-of-one is not applied to a negative mantissa, whether it
+ * was encoded as a type 1 integer or a tag 3 big number.
+ *
  * For QCBOR before v1.5, this function had a bug where
  * by the negative mantissa sometimes had the offset of
  * one applied, making this function somewhat usless for
@@ -1410,8 +1436,12 @@ QCBORDecode_GetBigFloatInMapSZ(QCBORDecodeContext *pCtx,
 
 /**
  * @brief [Depreacted] Decode big float with a big number mantissa.
- * @deprecated. Use QCBORDecode_GetTBigFloatBigMantissaRaw() instead. */
-// TODO: same bug as GetDecimalFraction?
+ * @deprecated. Use QCBORDecode_GetTBigFloatBigMantissaRaw() instead.
+ *
+ * The offset-of-one is not applied to a negative mantissa, whether it
+ * was encoded as a type 1 integer or a tag 3 big number. Before QCBOR
+ * v1.5, this had the same bug as QCBORDecode_GetDecimalFractionBig().
+ */
 static void
 QCBORDecode_GetBigFloatBig(QCBORDecodeContext *pCtx,
                            const enum QCBORDecodeTagReq uTagRequirement,
