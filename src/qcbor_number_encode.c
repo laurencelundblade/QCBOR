@@ -351,8 +351,8 @@ QCBOREncode_Private_SkipLeadingZeros(const UsefulBufC BigNumber)
  *
  * If preferred serialization is used, then if the number is smaller
  * than UINT64_MAX and positive it is output as type 0 and if it is
- * equal to or smaller than UINT64_MAX it is output as a type 1
- * integer minus one.
+ * negative with a magnitude up to 2^64 it is output as a type 1
+ * integer with the offset-of-one applied.
  *
  * See QCBOREncode_AddTBigNumberRaw() for simple copy through.
  */
@@ -379,7 +379,7 @@ QCBOREncode_Private_AddTBigNumberMain(QCBOREncodeContext *pMe,
    BigNumberNLZ = QCBOREncode_Private_SkipLeadingZeros(BigNumber);
 
    /* Zero has no sign. A "negative zero" would otherwise go through
-    * the offset of one below and come out as a negative number such
+    * the offset-of-one below and come out as a negative number such
     * as -1 or -2^64. The number is zero if it is empty or all zero
     * bytes. */
    bIsNegative = bNegative && UsefulBuf_SkipLeading(BigNumber, 0x00).len > 0;

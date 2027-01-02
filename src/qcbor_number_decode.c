@@ -1081,14 +1081,12 @@ QCBORDecode_Private_NegativeBigNumberToInt(const UsefulBufC BigNumber,
    uint64_t    uResult;
    QCBORError  uError;
 
-   /* The negative integer furthest from zero for a C int64_t is
-    * INT64_MIN which is expressed as -INT64_MAX - 1. The value of a
-    * negative number in CBOR is computed as -n - 1 where n is the
-    * encoded integer, where n is what is in the variable BigNum. When
-    * converting BigNum to a uint64_t, the maximum value is thus
-    * INT64_MAX, so that when it -n - 1 is applied to it the result
-    * will never be further from 0 than INT64_MIN.
-    *
+   /* The negative integer furthest from zero for int64_t is
+    * INT64_MIN which is expressed as -INT64_MAX - 1. Because of the
+    * offset-of-one, BigNumber holds the magnitude minus one. The
+    * magnitude of INT64_MIN is INT64_MAX + 1, so when converting
+    * BigNumber to a uint64_t, the maximum value is INT64_MAX. Then
+    * the result will never be further from 0 than INT64_MIN.
     *   -n - 1 <= INT64_MIN.
     *   -n - 1 <= -INT64_MAX - 1
     *    n     <= INT64_MAX.
@@ -1098,7 +1096,7 @@ QCBORDecode_Private_NegativeBigNumberToInt(const UsefulBufC BigNumber,
       return uError;
    }
 
-   /* Now apply -n - 1. The cast is safe because
+   /* Now apply the offset-of-one and the sign. The cast is safe because
     * ConvertBigNumToUnsigned() is limited to INT64_MAX which does fit
     * is the largest positive integer that an int64_t can
     * represent. */
@@ -1301,6 +1299,146 @@ Done:
 }
 
 
+#ifndef QCBOR_DISABLE_TAGS
+/**
+ * @brief Decode the tag content of a number.
+ *
+ * @param[in] pMe         The decode context.
+ * @param[in] uTagNumber  The tag number just consumed for @c pItem, or
+ *                        @ref CBOR_TAG_INVALID64 if it has none.
+ * @param[in,out] pItem   The tag content to decode.
+ *
+ * This handles explicitly tagged big numbers, decimal fractions and
+ * big floats that have not been handled by an installed tag content
+ * decoder. It is used by the ConvertAll() functions so they work
+ * whether or not the relevant tag content decoders are installed.
+ *
+ * @c uTagNumber must come from QCBORDecode_VGetNextTagNumber() or an
+ * InMap variant, and @c pItem must be the item fetched right after
+ * it. For decimal fractions and big floats, the array's elements are
+ * read next with QCBORDecode_GetNext(), so nothing may be decoded in
+ * between.
+ *
+ * This is a pass-through if @c uTagNumber is @ref CBOR_TAG_INVALID64.
+ * Otherwise it sets @ref QCBOR_ERR_UNEXPECTED_TAG_NUMBER if the tag
+ * number isn't for a convertible number. When
+ * QCBOR_DISABLE_EXP_AND_MANTISSA is defined, decimal fractions and big
+ * floats are passed through and the conversion reports
+ * @ref QCBOR_ERR_UNEXPECTED_TYPE.
+ */
+static void
+QCBORDecode_Private_VDecodeNumberTag(QCBORDecodeContext *pMe,
+                                    const uint64_t       uTagNumber,
+                                    QCBORItem           *pItem)
+{
+   QCBORError uErr;
+
+   if(QCBORDecode_GetError(pMe) != QCBOR_SUCCESS) {
+      return;
+   }
+
+   switch(uTagNumber) {
+      case CBOR_TAG_INVALID64:
+         /* No tag number. A plain number or one already decoded. */
+         return;
+
+      case CBOR_TAG_POS_BIGNUM:
+      case CBOR_TAG_NEG_BIGNUM:
+         uErr = QCBORDecode_BigNumTagCB(pMe, NULL, uTagNumber, pItem);
+         break;
+
+      case CBOR_TAG_DECIMAL_FRACTION:
+      case CBOR_TAG_BIGFLOAT:
+#ifndef QCBOR_DISABLE_EXP_AND_MANTISSA
+         uErr = QCBORDecode_ExpMantissaTagCB(pMe, NULL, uTagNumber, pItem);
+         break;
+#else /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+         /* Not supported. The item is left as an array, so the
+          * conversion reports QCBOR_ERR_UNEXPECTED_TYPE. */
+         return;
+#endif /* ! QCBOR_DISABLE_EXP_AND_MANTISSA */
+
+      default:
+         uErr = QCBOR_ERR_UNEXPECTED_TAG_NUMBER;
+         break;
+   }
+
+   QCBORDecode_SetError(pMe, uErr);
+}
+#endif /* ! QCBOR_DISABLE_TAGS */
+
+
+/**
+ * @brief Get the next item for the number ConvertAll() functions.
+ */
+static void
+QCBORDecode_Private_VGetNextNumber(QCBORDecodeContext *pMe, QCBORItem *pItem)
+{
+#ifndef QCBOR_DISABLE_TAGS
+   uint64_t uTagNumber;
+
+   /* This may or may not return a tag number. It's not an error
+    * either way, but it is an error if the tag number is for
+    * a tag that isn't a number. */
+   QCBORDecode_VGetNextTagNumber(pMe, &uTagNumber);
+   QCBORDecode_VGetNext(pMe, pItem);
+   QCBORDecode_Private_VDecodeNumberTag(pMe, uTagNumber, pItem);
+#else /* ! QCBOR_DISABLE_TAGS */
+   QCBORDecode_VGetNext(pMe, pItem);
+#endif /* ! QCBOR_DISABLE_TAGS */
+}
+
+
+/**
+ * @brief Get an item by integer label for the ConvertAll() functions.
+ */
+static void
+QCBORDecode_Private_GetNumberInMapN(QCBORDecodeContext *pMe,
+                                    const int64_t       nLabel,
+                                    QCBORItem          *pItem)
+{
+#ifndef QCBOR_DISABLE_TAGS
+   uint64_t    uTagNumber;
+   QCBORError  uErr;
+
+   uTagNumber = CBOR_TAG_INVALID64;
+   if(QCBORDecode_GetError(pMe) == QCBOR_SUCCESS) {
+      uErr = QCBORDecode_GetNextTagNumberInMapN(pMe, nLabel, &uTagNumber);
+      QCBORDecode_SetError(pMe, uErr);
+   }
+   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_VDecodeNumberTag(pMe, uTagNumber, pItem);
+#else /* ! QCBOR_DISABLE_TAGS */
+   QCBORDecode_GetItemInMapN(pMe, nLabel, QCBOR_TYPE_ANY, pItem);
+#endif /* ! QCBOR_DISABLE_TAGS */
+}
+
+
+/**
+ * @brief Get an item by string label for the ConvertAll() functions.
+ */
+static void
+QCBORDecode_Private_GetNumberInMapSZ(QCBORDecodeContext *pMe,
+                                     const char         *szLabel,
+                                     QCBORItem          *pItem)
+{
+#ifndef QCBOR_DISABLE_TAGS
+   uint64_t    uTagNumber;
+   QCBORError  uErr;
+
+   uTagNumber = CBOR_TAG_INVALID64;
+   if(QCBORDecode_GetError(pMe) == QCBOR_SUCCESS) {
+      uErr = QCBORDecode_GetNextTagNumberInMapSZ(pMe, szLabel, &uTagNumber);
+      QCBORDecode_SetError(pMe, uErr);
+   }
+   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
+   QCBORDecode_Private_VDecodeNumberTag(pMe, uTagNumber, pItem);
+#else /* ! QCBOR_DISABLE_TAGS */
+   QCBORDecode_GetItemInMapSZ(pMe, szLabel, QCBOR_TYPE_ANY, pItem);
+#endif /* ! QCBOR_DISABLE_TAGS */
+}
+
+
 
 /* Public function, see qcbor/qcbor_number_decode.h */
 void
@@ -1312,7 +1450,10 @@ QCBORDecode_GetInt64ConvertAll(QCBORDecodeContext                  *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetInt64Convert(pMe, uConvertTypes, pnValue, &Item);
+   QCBORDecode_Private_VGetNextNumber(pMe, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertInt64(&Item, uConvertTypes, pnValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       /* The above conversion succeeded */
@@ -1336,17 +1477,16 @@ void
 QCBORDecode_GetInt64ConvertAllInMapN(QCBORDecodeContext                  *pMe,
                                      const int64_t                        nLabel,
                                      const enum QCBORDecodeNumberConvert  uConvertTypes,
-                                     int64_t                              *pnValue)
+                                     int64_t                             *pnValue)
 {
    QCBORItem Item;
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetInt64ConvertInMapN(pMe,
-                                             nLabel,
-                                             uConvertTypes,
-                                             pnValue,
-                                             &Item);
+   QCBORDecode_Private_GetNumberInMapN(pMe, nLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertInt64(&Item, uConvertTypes, pnValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1376,11 +1516,10 @@ QCBORDecode_GetInt64ConvertAllInMapSZ(QCBORDecodeContext                  *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetInt64ConvertInMapSZ(pMe,
-                                              szLabel,
-                                              uConvertTypes,
-                                              pnValue,
-                                              &Item);
+   QCBORDecode_Private_GetNumberInMapSZ(pMe, szLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertInt64(&Item, uConvertTypes, pnValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1516,7 +1655,10 @@ QCBORDecode_GetUInt64ConvertAll(QCBORDecodeContext                  *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetUInt64Convert(pMe, uConvertTypes, puValue, &Item);
+   QCBORDecode_Private_VGetNextNumber(pMe, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertUInt64(&Item, uConvertTypes, puValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       /* The above conversion succeeded */
@@ -1546,11 +1688,10 @@ QCBORDecode_GetUInt64ConvertAllInMapN(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetUInt64ConvertInMapN(pMe,
-                                              nLabel,
-                                              uConvertTypes,
-                                              puValue,
-                                              &Item);
+   QCBORDecode_Private_GetNumberInMapN(pMe, nLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertUInt64(&Item, uConvertTypes, puValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       /* The above conversion succeeded */
@@ -1580,11 +1721,10 @@ QCBORDecode_GetUInt64ConvertAllInMapSZ(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;\
 
-   QCBORDecode_Private_GetUInt64ConvertInMapSZ(pMe,
-                                               szLabel,
-                                               uConvertTypes,
-                                               puValue,
-                                               &Item);
+   QCBORDecode_Private_GetNumberInMapSZ(pMe, szLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertUInt64(&Item, uConvertTypes, puValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       /* The above conversion succeeded */
@@ -1724,7 +1864,10 @@ QCBORDecode_GetDoubleConvertAll(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetDoubleConvert(pMe, uConvertTypes, pdValue, &Item);
+   QCBORDecode_Private_VGetNextNumber(pMe, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertDouble(&Item, uConvertTypes, pdValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1754,11 +1897,10 @@ QCBORDecode_GetDoubleConvertAllInMapN(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetDoubleConvertInMapN(pMe,
-                                              nLabel,
-                                              uConvertTypes,
-                                              pdValue,
-                                              &Item);
+   QCBORDecode_Private_GetNumberInMapN(pMe, nLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertDouble(&Item, uConvertTypes, pdValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1787,11 +1929,10 @@ QCBORDecode_GetDoubleConvertAllInMapSZ(QCBORDecodeContext                 *pMe,
 
    const bool bBignumConformance = pMe->uDecodeMode & QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS;
 
-   QCBORDecode_Private_GetDoubleConvertInMapSZ(pMe,
-                                               szLabel,
-                                               uConvertTypes,
-                                               pdValue,
-                                               &Item);
+   QCBORDecode_Private_GetNumberInMapSZ(pMe, szLabel, &Item);
+   if(pMe->uLastError == QCBOR_SUCCESS) {
+      pMe->uLastError = (uint8_t)QCBOR_Private_ConvertDouble(&Item, uConvertTypes, pdValue);
+   }
 
    if(pMe->uLastError == QCBOR_SUCCESS) {
       // The above conversion succeeded
@@ -1968,7 +2109,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
       case QCBOR_TYPE_NEGBIGNUM:
          uLen = BigNumber.len;
          if(UsefulBuf_IsValue(BigNumber, 0xff) == SIZE_MAX) {
-            /* 0xfffff... -- subtracting one, will increase the length! */
+            /* 0xfffff... -- adding one, will increase the length! */
             uLen++;
          }
          break;
@@ -2049,7 +2190,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
 static const uint64_t QCBORDecode_Private_BigNumberTagNumbers[] = {
    CBOR_TAG_POS_BIGNUM,
    CBOR_TAG_NEG_BIGNUM,
-   CBOR_TAG_POS_BIGNUM, /* Intentional dup for QCBORDecode_Private_BigNumberMain() */
+   CBOR_TAG_POS_BIGNUM, /* Intentional dup for QCBORDecode_Private_BigNumberTagList() */
    CBOR_TAG_INVALID64};
 
 static const uint8_t QCBORDecode_Private_BigNumberTypes[] = {
@@ -2058,14 +2199,52 @@ static const uint8_t QCBORDecode_Private_BigNumberTypes[] = {
    QCBOR_TYPE_NONE};
 
 /**
- * @brief Common processing for a big number tag.
+ * @brief Pick the tag numbers of interest for a big number.
  *
  * @param[in] uTagRequirement  See @ref QCBORDecodeTagReq.
- * @param[in] pItem            The item expected to be a big number.
- * @param[out] pBignumber          The returned big number
- * @param[out] pbIsNegative  The returned sign of the big number.
+ * @param[in] pbIsNegative     The caller's sign for borrowed content.
  *
- * Common processing for the big number tag. Mostly make sure
+ * @returns The list of tag numbers of interest to pass to
+ *          QCBORDecode_Private_ProcessTagItem().
+ *
+ * Borrowed tag content is decoded as the first tag number in the
+ * list of tag numbers of interest. QCBORDecode_Private_BigNumberTagNumbers
+ * has @ref CBOR_TAG_POS_BIGNUM at both the beginning and the end. If
+ * the pointer is to the beginning, positive is the default for
+ * borrowed content. If it is to the second entry, negative is the
+ * default. Either way both tag numbers are in the list, so an
+ * explicitly tagged big number gets the sign of its tag number.
+ *
+ * When a tag is required, @c *pbIsNegative is only an output and the
+ * caller may not have set it, so it is not read. The additional tags
+ * flag is masked off so it doesn't hide a requirement for a tag.
+ */
+static const uint64_t *
+QCBORDecode_Private_BigNumberTagList(const enum QCBORDecodeTagReq uTagRequirement,
+                                     const bool                  *pbIsNegative)
+{
+   const uint64_t *puTagsOfInterest = QCBORDecode_Private_BigNumberTagNumbers;
+
+   if(((int)uTagRequirement & ~QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS) != QCBOR_TAG_REQUIREMENT_TAG &&
+      *pbIsNegative) {
+      puTagsOfInterest++;
+   }
+
+   return puTagsOfInterest;
+}
+
+
+/**
+ * @brief Common processing for a bignum tag returned raw.
+ *
+ * @param[in] uTagRequirement   See @ref QCBORDecodeTagReq.
+ * @param[in] pItem             The item expected to be a big number.
+ * @param[out] pBignumber       The returned big number.
+ * @param[in,out] pbIsNegative  The sign of the big number. An input
+ *                              for borrowed content unless a tag is
+ *                              required. Always an output.
+ *
+ * Common processing for the bignum tag returned raw. Mostly make sure
  * the tag content is correct and copy forward any further other tag
  * numbers.
  */
@@ -2080,7 +2259,8 @@ QCBORDecode_Private_BigNumberRawMain(QCBORDecodeContext          *pMe,
    QCBORDecode_Private_ProcessTagItem(pMe,
                                       uTagRequirement,
                                       QCBORDecode_Private_BigNumberTypes,
-                                      QCBORDecode_Private_BigNumberTagNumbers,
+                                      QCBORDecode_Private_BigNumberTagList(uTagRequirement,
+                                                                           pbIsNegative),
                                       QCBORDecode_BigNumTagCB,
                                       NULL,
                                       uOffset,
@@ -2171,32 +2351,14 @@ QCBORDecode_Private_BigNumberMain(QCBORDecodeContext          *pMe,
                                                                            uOffset,
                                                                            pItem);
    } else {
-      /* Must be a bignum (an error if not) */
-
-      const uint64_t *puTagsOfInterest = QCBORDecode_Private_BigNumberTagNumbers;
-
-      /* Don't know if bignum is explicitly tagged or borrowed yet,
-       * but get ready for borrowed by making the first entry, the
-       * default in the tag numbers of interest, the right one for the
-       * sign.  We also don't know if *pbIsNegative is input or output
-       * at this point, but assume it is input.
-       *
-       * When a tag is required, *pbIsNegative is only an output and
-       * the caller may not have set it, so don't read it.
-       */
-      if(uTagRequirement != QCBOR_TAG_REQUIREMENT_TAG && *pbIsNegative) {
-         /* QCBORDecode_Private_BigNumberTagNumbers has
-          * CBOR_TAG_POS_BIGNUM at both the beginning and end of the
-          * list. If the pointer is to the beginning, positive is the
-          * default for borrowed content, if to the second item
-          * negative is the default. */
-         puTagsOfInterest++;
-      }
-
+      /* Must be a bignum (an error if not). Don't know if it is
+       * explicitly tagged or borrowed yet, but get ready for borrowed
+       * by making the default tag number match the caller's sign. */
       QCBORDecode_Private_ProcessTagItem(pMe,
                                          uTagRequirement,
                                          QCBORDecode_Private_BigNumberTypes,
-                                         puTagsOfInterest,
+                                         QCBORDecode_Private_BigNumberTagList(uTagRequirement,
+                                                                              pbIsNegative),
                                          QCBORDecode_BigNumTagCB,
                                          NULL,
                                          uOffset,
@@ -2477,8 +2639,6 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
    const uint8_t *qTypes;
    uint64_t       auTagNumbers[2];
 
-
-
    if(pMe->uLastError) {
       return;
    }
@@ -2524,7 +2684,7 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
             }
             *pbIsNegative = true;
             /* Reverse the offset by 1 for type 1 negative value to be
-             * consistent with big num case below which don't offset
+             * consistent with bignum case below which don't offset
              * because it requires big number arithmetic. This is a
              * bug fix for QCBOR v1.5.
              *
@@ -2554,7 +2714,7 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
          break;
 
 #ifndef QCBOR_DISABLE_TAGS
-      /* If tags are disabled, mantissas can never be big nums */
+      /* If tags are disabled, mantissas can never be bignums */
       case QCBOR_TYPE_DECIMAL_FRACTION_POS_BIGNUM:
       case QCBOR_TYPE_BIGFLOAT_POS_BIGMANTISSA:
          *pnExponent = pItem->val.expAndMantissa.nExponent;
@@ -2579,7 +2739,7 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
 
 
 /**
- * @brief Decode exponent and mantissa into a big number with negative offset of 1.
+ * @brief Decode exponent and mantissa into a big number, applying the offset-of-one.
  *
  * @param[in] pMe                The decode context.
  * @param[in] uTagRequirement  See @ref QCBORDecodeTagReq.
@@ -2593,7 +2753,7 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
  * into a big number. This will decode and consume all the CBOR items
  * that make up the decimal fraction or big float.
  *
- * This performs the subtraction of 1 from the negative value so the
+ * This applies the offset-of-one to a negative mantissa so the
  * caller doesn't need to. This links more object code than QCBORDecode_Private_ProcessExpMantissaBig().
  */
 static void

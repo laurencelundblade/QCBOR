@@ -437,7 +437,7 @@ Done:
  * The "65-bit negs" are values CBOR can encode that can't fit into an
  * int64_t or uint64_t. They are decoded as a special type
  * @ref QCBOR_TYPE_65BIT_NEG_INT. Note that this type does NOT take
- * into account the offset of one for CBOR negative integers. It must
+ * into account the offset-of-one for CBOR negative integers. It must
  * be applied to get the correct value. Applying this offset would
  * overflow a uint64_t.
  */
@@ -2031,13 +2031,20 @@ QCBORDecode_Private_GetNextTagContent(QCBORDecodeContext *pMe,
          break;
       }
 
-      /* Call the content decoder */
+      /* Call the content decoder. It may get tag numbers of items
+       * nested in the content, which moves the tag number cursor.
+       * Put the cursor back so it is still for this item and the
+       * check that the caller consumed this item's tag numbers works. */
+      const size_t  uSaveTagNumberCheckOffset = pMe->uTagNumberCheckOffset;
+      const uint8_t uSaveTagNumberIndex       = pMe->uTagNumberIndex;
       pMe->uTagContentNest++;
       uErr = pTagDecoder->pfContentDecoder(pMe,
                                            pMe->pTagDecodersContext,
                                            pTagDecoder->uTagNumber,
                                            pDecodedItem);
       pMe->uTagContentNest--;
+      pMe->uTagNumberCheckOffset = uSaveTagNumberCheckOffset;
+      pMe->uTagNumberIndex       = uSaveTagNumberIndex;
 
       if(uErr != QCBOR_SUCCESS) {
          break; /* Error exit from the loop */

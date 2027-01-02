@@ -158,11 +158,12 @@ extern "C" {
 #define CBOR_TAG_DATE_STRING    0
 /** See QCBOREncode_AddTDateEpoch(). */
 #define CBOR_TAG_DATE_EPOCH     1
-/** A postive big number. See QCBOREncode_AddTBigNumber(),
- * QCBORDecode_GetTBigNumber() and QCBORDecode_StringsTagCB(). */
+/** A positive big number. See QCBOREncode_AddTBigNumber(),
+ * QCBORDecode_GetTBigNumber() and QCBORDecode_BigNumTagCB(). */
 #define CBOR_TAG_POS_BIGNUM     2
-/** A negative big number. See QCBOREncode_AddTBigNumber(),
- * QCBORDecode_GetTBigNumber() and QCBORDecode_StringsTagCB(). */
+/** A negative big number. The tag content is the magnitude minus
+ * one; see @ref NegativeBignums. See QCBOREncode_AddTBigNumber(),
+ * QCBORDecode_GetTBigNumber() and QCBORDecode_BigNumTagCB(). */
 #define CBOR_TAG_NEG_BIGNUM     3
 /** CBOR tag for a two-element array representing a fraction with a
  *  mantissa and base-10 scaling factor. See
@@ -555,6 +556,7 @@ typedef enum {
    /** Conformance checking requested, but not possible because it is disabled in some way. */
    QCBOR_ERR_CANT_CHECK_CONFORMANCE = 106,
 
+   /** A bignum is not encoded as required by @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS. */
    QCBOR_ERR_NOT_PREFERRED_BIGNUM = 107,
 
 

@@ -30,8 +30,8 @@ Please file issues found with this release in GitHub.
   - QCBOR has always rejected input that isn't well-formed. These modes add
     checks beyond well-formedness.
 - **Improved number handling**
-  - Full support for preferred-plus serialization of big numbers, decimal
-    fractions and big floats.
+  - Full support for bignums, decimal fractions and big floats including
+    there serialization as preferred-plus.
   - Full support for 65-bit negative integers (down to -2^64).
 - **Encoding in low-memory environments**
   - Streamed encoding mode, so the encoded output doesn't have to fit
@@ -202,6 +202,10 @@ mode that will make it exactly compatible with 1.x
 The official QCBOR commercial quality release (as of this writing) is
 QCBOR 1.7. It is very stable. Only small fixes and features additions have been
 made to it over the last years.
+
+Starting in 2026, AI, Claude in particular, is used to generate some
+of the changes and many of the test cases as can be seen in the GitHub
+history. All AI contributions are thoroughly and completely reviewed.
 
 QCBOR was originally developed by Qualcomm. It was [open sourced
 through CAF](https://source.codeaurora.org/quic/QCBOR/QCBOR/) with a

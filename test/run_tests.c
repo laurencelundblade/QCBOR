@@ -91,7 +91,11 @@ static test_entry s_tests[] = {
    TEST_ENTRY(TagNumberDecodeTest),
    TEST_ENTRY(DateParseTest),
    TEST_ENTRY(DecodeTaggedTypeTests),
+   TEST_ENTRY(ConvertAllNoDecoderTest),
 #endif /* ! QCBOR_DISABLE_TAGS */
+#if !defined(QCBOR_DISABLE_TAGS) && !defined(QCBOR_DISABLE_EXP_AND_MANTISSA)
+   TEST_ENTRY(BigMantissaNoDecoderTest),
+#endif /* ! QCBOR_DISABLE_TAGS && ! QCBOR_DISABLE_EXP_AND_MANTISSA */
 
    TEST_ENTRY(ShortBufferParseTest2),
    TEST_ENTRY(ShortBufferParseTest),
