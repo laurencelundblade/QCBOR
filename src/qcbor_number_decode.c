@@ -1081,14 +1081,12 @@ QCBORDecode_Private_NegativeBigNumberToInt(const UsefulBufC BigNumber,
    uint64_t    uResult;
    QCBORError  uError;
 
-   /* The negative integer furthest from zero for a C int64_t is
-    * INT64_MIN which is expressed as -INT64_MAX - 1. The value of a
-    * negative number in CBOR is computed as -n - 1 where n is the
-    * encoded integer, where n is what is in the variable BigNum. When
-    * converting BigNum to a uint64_t, the maximum value is thus
-    * INT64_MAX, so that when it -n - 1 is applied to it the result
-    * will never be further from 0 than INT64_MIN.
-    *
+   /* The negative integer furthest from zero for int64_t is
+    * INT64_MIN which is expressed as -INT64_MAX - 1. Because of the
+    * offset-of-one, BigNumber holds the magnitude minus one. The
+    * magnitude of INT64_MIN is INT64_MAX + 1, so when converting
+    * BigNumber to a uint64_t, the maximum value is INT64_MAX. Then
+    * the result will never be further from 0 than INT64_MIN.
     *   -n - 1 <= INT64_MIN.
     *   -n - 1 <= -INT64_MAX - 1
     *    n     <= INT64_MAX.
@@ -1098,7 +1096,7 @@ QCBORDecode_Private_NegativeBigNumberToInt(const UsefulBufC BigNumber,
       return uError;
    }
 
-   /* Now apply -n - 1. The cast is safe because
+   /* Now apply the offset-of-one and the sign. The cast is safe because
     * ConvertBigNumToUnsigned() is limited to INT64_MAX which does fit
     * is the largest positive integer that an int64_t can
     * represent. */
@@ -2111,7 +2109,7 @@ QCBORDecode_ProcessBigNumber(const QCBORItem Item,
       case QCBOR_TYPE_NEGBIGNUM:
          uLen = BigNumber.len;
          if(UsefulBuf_IsValue(BigNumber, 0xff) == SIZE_MAX) {
-            /* 0xfffff... -- subtracting one, will increase the length! */
+            /* 0xfffff... -- adding one, will increase the length! */
             uLen++;
          }
          break;
@@ -2741,7 +2739,7 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
 
 
 /**
- * @brief Decode exponent and mantissa into a big number with negative offset of 1.
+ * @brief Decode exponent and mantissa into a big number, applying the offset-of-one.
  *
  * @param[in] pMe                The decode context.
  * @param[in] uTagRequirement  See @ref QCBORDecodeTagReq.
@@ -2755,7 +2753,7 @@ QCBORDecode_Private_ExpBigMantissaRawMain(QCBORDecodeContext  *pMe,
  * into a big number. This will decode and consume all the CBOR items
  * that make up the decimal fraction or big float.
  *
- * This performs the subtraction of 1 from the negative value so the
+ * This applies the offset-of-one to a negative mantissa so the
  * caller doesn't need to. This links more object code than QCBORDecode_Private_ProcessExpMantissaBig().
  */
 static void

@@ -161,7 +161,9 @@ QCBOREncode_AddUInt64ToMapN(QCBOREncodeContext *pCtx,
  *
  * The actual value encoded is -uNum - 1. That is, give 0 for uNum to
  * transmit -1, give 1 to transmit -2 and give UINT64_MAX to transmit
- * -UINT64_MAX-1 (18446744073709551616). The interface is odd like
+ * -UINT64_MAX-1 (-18446744073709551616). This is the negative number
+ * offset-of-one of CBOR major type 1; @c uNum is the major type 1
+ * argument (see @ref Negative65BitInts). The interface is odd like
  * this so all negative values CBOR can represent can be encoded by
  * QCBOR (making this a complete CBOR implementation).
  *
@@ -391,8 +393,11 @@ QCBOREncode_AddFloatRawToMapN(QCBOREncodeContext *pCtx,
  * are encoded as tag 2 or 3 as defined in
  * [RFC 8949 section 3.4.3](https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.3).
  *
- * This performs the offset-of-one required when encoding negative
- * numbers. There is no negative zero: if @c bNegative is true and
+ * @c BigNumber is the magnitude. This performs the offset-of-one
+ * required when encoding negative numbers, whether the result is a
+ * major type 1 integer or a tag 3 big number (see
+ * @ref NegativeBignums).
+ * There is no negative zero: if @c bNegative is true and
  * @c BigNumber is zero (empty or all zero bytes), zero is encoded.
  *
  * Leading zeros are not encoded.
@@ -441,8 +446,9 @@ QCBOREncode_AddTBigNumberToMapN(QCBOREncodeContext *pCtx,
  *
  * This is the same as QCBOREncode_AddTBigNumber(), without preferred
  * serialization. This always outputs tag 2 or 3, never major type 0 or 1
- * integers. A zero is always output as a positive big number (tag
- * 2), whatever @c bNegative.
+ * integers. Like QCBOREncode_AddTBigNumber(), it applies the
+ * offset-of-one for a negative value. A zero is always output as a
+ * positive big number (tag 2), whatever @c bNegative.
  *
  * Leading zeros are removed before encoding.
  *
@@ -490,8 +496,10 @@ QCBOREncode_AddTBigNumberNoPreferredToMapN(QCBOREncodeContext *pCtx,
  * uTagRequirement is @ref QCBOR_ENCODE_AS_BORROWED, the tag number is
  * not even output and this equivalent to QCBOREncode_AddBytes().
  *
- * This does not perform offset-of-one required for negative numbers. That
- * must be performed by the caller before calling this.
+ * This does not perform the offset-of-one required for negative
+ * numbers. That must be performed by the caller before calling this:
+ * for a negative number, @c BigNumber must already be the magnitude
+ * minus one, for example 0xff for -256 (see @ref NegativeBignums).
  *
  * No leading zeros are removed. There is no conversion to type 0 and type 1
  * integers for preferred serialization.
@@ -613,11 +621,12 @@ QCBOREncode_AddTDecimalFractionToMapN(QCBOREncodeContext *pCtx,
  *
  * Preferred-plus serialization of the big number is used. This means it
  * may be converted to a type 0 or type 1 integers making the result
- * the same as QCBOREncode_AddTDecimalFraction().  This also offsets
- * negative big numbers by one.
+ * the same as QCBOREncode_AddTDecimalFraction().  This also applies
+ * the offset-of-one to a negative mantissa, so @c Mantissa is the
+ * magnitude (see @ref NegativeBignums).
  *
  * If you want the big number to be copied straight through without
- * the conversion to type 0 and 1 integers and without the offset of 1
+ * the conversion to type 0 and 1 integers and without the offset-of-one
  * (and much smaller objet code) use
  * QCBOREncode_AddTBigFloatBigMantissaRaw().
  *
@@ -658,7 +667,9 @@ QCBOREncode_AddTDecimalFractionBigMantissaToMapN(QCBOREncodeContext *pCtx,
  * @param[in] nBase10Exponent   The exponent.
  *
  * This is the same as QCBOREncode_AddTDecimalFractionBigMantissa() except
- * the mantissa is not corrected by one and links in much less object code.
+ * the offset-of-one is not applied: for a negative mantissa, @c Mantissa
+ * must already be the magnitude minus one (see
+ * @ref NegativeBignums). This links in much less object code.
  */static void
 QCBOREncode_AddTDecimalFractionBigMantissaRaw(QCBOREncodeContext *pCtx,
                                               uint8_t             uTagRequirement,
@@ -760,11 +771,12 @@ QCBOREncode_AddTBigFloatToMapN(QCBOREncodeContext *pCtx,
  * is a big number (See QCBOREncode_AddTBigMantissa()) allowing for
  * arbitrary precision.
  *
- *The big number will be offset by 1 if negative and preferred
- * serialization will be used (tag 0 and 1).
+ *The offset-of-one will be applied if the big number is negative (see
+ * @ref NegativeBignums) and preferred serialization will be used (tag 0
+ * and 1).
  *
  * If you want the big number to be copied straight through without
- * the conversion to type 0 and 1 integers and without the offset of 1
+ * the conversion to type 0 and 1 integers and without the offset-of-one
  * (and much smaller objet code) use
  * QCBOREncode_AddTBigFloatBigMantissaRaw().
  *
@@ -806,8 +818,10 @@ QCBOREncode_AddTBigFloatBigMantissaToMapN(QCBOREncodeContext *pCtx,
  * @param[in] bIsNegative      false if mantissa is positive, true if negative.
  * @param[in] nBase2Exponent   The exponent.
  *
- * This is the same as QCBOREncode_AddTBigFloatBigMantissa() except the mantissa
- * is not corrected by one and links in much less object code.
+ * This is the same as QCBOREncode_AddTBigFloatBigMantissa() except the
+ * offset-of-one is not applied: for a negative mantissa, @c Mantissa
+ * must already be the magnitude minus one (see
+ * @ref NegativeBignums). This links in much less object code.
  */
 static void
 QCBOREncode_AddTBigFloatBigMantissaRaw(QCBOREncodeContext *pCtx,

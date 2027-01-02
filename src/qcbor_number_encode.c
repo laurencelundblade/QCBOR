@@ -351,8 +351,8 @@ QCBOREncode_Private_SkipLeadingZeros(const UsefulBufC BigNumber)
  *
  * If preferred serialization is used, then if the number is smaller
  * than UINT64_MAX and positive it is output as type 0 and if it is
- * equal to or smaller than UINT64_MAX it is output as a type 1
- * integer minus one.
+ * negative with a magnitude up to 2^64 it is output as a type 1
+ * integer with the offset-of-one applied.
  *
  * See QCBOREncode_AddTBigNumberRaw() for simple copy through.
  */

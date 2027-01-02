@@ -1106,7 +1106,9 @@ QCBORDecode_StringsTagCB(QCBORDecodeContext *pDecodeCtx,
  * @ref CBOR_TAG_NEG_BIGNUM to @ref QCBOR_TYPE_POSBIGNUM and
  * @ref QCBOR_TYPE_NEGBIGNUM. The tag content must be a byte string
  * and is returned as is. No processing for leading zeros or such is
- * performed.
+ * performed, and the offset-of-one is not applied: for tag 3 the
+ * byte string is the magnitude minus one (see
+ * @ref NegativeBignums). QCBORDecode_ProcessBigNumber() applies it.
  *
  * This performs conformance checking when
  * @ref QCBOR_DECODE_MODE_ONLY_PREFERRED_PLUS_BIG_NUMBERS is set.
@@ -1162,7 +1164,9 @@ QCBORDecode_MIMETagCB(QCBORDecodeContext *pDecodeCtx,
  * into pDecodedItem.
  *
  * This stuffs the type of the mantissa into pDecodedItem with the
- * expectation the caller will process it.
+ * expectation the caller will process it. The offset-of-one is not
+ * applied to a negative big number or 65-bit negative integer
+ * mantissa; see @ref expAndMantissa.
  *
  * This works for:
  *     @ref CBOR_TAG_DECIMAL_FRACTION,

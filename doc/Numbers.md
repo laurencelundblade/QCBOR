@@ -47,16 +47,15 @@ CBOR's integer serialization has no negative zero either, unlike CBOR
 floating-point, which follows IEEE 754 and has one.
 
 To achieve this, CBOR offsets negative values by one when it
-serializes them. QCBOR calls this the offset-of-one. In major type 1,
-an argument n represents the value -1 - n:
+serializes them. QCBOR calls this the offset-of-one. When encoding 
+one is subtracted from the value's magnatude to get the CBOR argument.
+When decoding one is added.
 
-| Value    | n         | Encoded              |
-| :------- | :-------- | :------------------- |
-| -1       | 0         | 0x20                 |
-| -256     | 255       | 0x38ff               |
-| -(2^64)  | (2^64)-1  | 0x3bffffffffffffffff |
-
-When encoding 1 is subtracted. When decoding 1 is added.
+| Value    | CBOR argument | Encoded              |
+| :------- | :------------ | :------------------- |
+| -1       | 0             | 0x20                 |
+| -256     | 255           | 0x38ff               |
+| -(2^64)  | (2^64)-1      | 0x3bffffffffffffffff |
 
 QCBOR handles the offset-of-one for you in most APIs. It shows up only
 for 65-bit negative integers and negative bignums; see
@@ -79,15 +78,13 @@ QCBORDecode_VGetNext() returns major types 0 and 1 as follows:
    returned as @ref QCBOR_TYPE_INT64.
 2. A value that fits in a uint64_t, from 2^63 to (2^64)-1, is
    returned as @ref QCBOR_TYPE_UINT64.
-3. What remains is -(2^63)-1 down to -(2^64). These values are
-   returned as @ref QCBOR_TYPE_65BIT_NEG_INT: a uint64_t in
-   @c val.uint64, with the type indicating that it is negative. The
-   offset-of-one is NOT applied, so @c val.uint64 holds n, and the
-   value is -1 - n.
+3. What remains is -(2^63)-1 down to -(2^64). These are 
+   returned in @c val.uint64 with type @ref QCBOR_TYPE_65BIT_NEG_INT.
+   The offset-of-one is NOT applied.
 
 For encoding, QCBOREncode_AddUInt64() covers the uint64_t range, and
-QCBOREncode_AddNegativeUInt64() takes n for the 65-bit range, the
-same form the decoder returns.
+QCBOREncode_AddNegativeUInt64() takes the magnitude minus one for the
+65-bit range, the same form the decoder returns.
 
 Implementations of protocols that only need the range of an int64_t
 can treat the other two types as out-of-range errors.
@@ -489,8 +486,8 @@ Tag number 2 marks a positive bignum and tag number 3 a negative one.
 For tag 2, the byte string is the magnitude (absolute value), so 256
 encodes as 0xc2420100.
 
-For tag 3, as for major type 1, a byte string holding n represents
--1 - n. This is the offset-of-one; see @ref OffsetOfOne. Encoding
+For tag 3, as for major type 1, the byte string holds the magnitude
+minus one. This is the offset-of-one; see @ref OffsetOfOne. Encoding
 subtracts one from the magnitude; decoding adds one.
 
 The bignum decoding APIs that apply the offset-of-one require an
@@ -554,7 +551,7 @@ Preferred-plus serialization makes these values unavoidable. Because
 everything down to -(2^64) must be encoded as major type 1, an encoder
 converting a bignum in this range must produce them and a decoder must
 accept them. QCBOR's bignum functions handle them with explicit code
-that carries the major type 1 argument (n, where the value is -1 - n)
+that carries the major type 1 argument, the magnitude minus one,
 as a uint64_t plus a sign. The magnitude of -(2^64) is 2^64, which
 takes 9 bytes, so a decode output buffer of at least 9 bytes covers
 every value in the major type 0 and 1 range.
@@ -809,7 +806,8 @@ QCBORDecode_CompatibilityV1(). The item has type
 @ref QCBOR_TYPE_POSBIGNUM or @ref QCBOR_TYPE_NEGBIGNUM and holds the
 tag content as it appears on the wire, the same as
 QCBORDecode_GetTBigNumberRaw() returns. For a negative bignum that is
-n, not the magnitude. QCBORDecode_BigNumTagCB() performs the same
+the magnitude minus one, not the magnitude.
+QCBORDecode_BigNumTagCB() performs the same
 conformance checking as the Raw() decoder.
 
 To finish decoding such an item, pass it to

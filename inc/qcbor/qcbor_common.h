@@ -161,8 +161,8 @@ extern "C" {
 /** A positive big number. See QCBOREncode_AddTBigNumber(),
  * QCBORDecode_GetTBigNumber() and QCBORDecode_BigNumTagCB(). */
 #define CBOR_TAG_POS_BIGNUM     2
-/** A negative big number. The tag content is n, where the value is
- * -1 - n; see @ref NegativeBignums. See QCBOREncode_AddTBigNumber(),
+/** A negative big number. The tag content is the magnitude minus
+ * one; see @ref NegativeBignums. See QCBOREncode_AddTBigNumber(),
  * QCBORDecode_GetTBigNumber() and QCBORDecode_BigNumTagCB(). */
 #define CBOR_TAG_NEG_BIGNUM     3
 /** CBOR tag for a two-element array representing a fraction with a
