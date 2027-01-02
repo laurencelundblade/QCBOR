@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   library and works even with QCBOR_DISABLE_FLOAT_HW_USE
 
 ### Fixed
+- UsefulBuf_SkipLeading() returned a pointer just past the end of its input
+  when every byte was skipped. It now returns an empty UsefulBufC that points
+  to the last byte. Without this fix QCBOREncode_AddTBigNumber(),
+  QCBOREncode_AddTBigNumberNoPreferred() and the big mantissa encoders read
+  one byte past the end of a big number made only of zero bytes, such as
+  h'0000', and encoded that byte in place of the zero.
 - Decoding with QCBOR_DECODE_MODE_DCBOR or QCBOR_DECODE_MODE_ONLY_REDUCED_FLOATS
   incorrectly rejected every half-precision float when it should not.  
 - Functions with a tag requirement argument, like QCBORDecode_GetTEpochDate(),

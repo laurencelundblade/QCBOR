@@ -919,6 +919,30 @@ const char *UBUtilTests(void)
       return "SkipLeading didn't return empty";
    }
 
+   /* When everything is skipped, the pointer is to the last byte, not
+    * past the end. The 'q' after the input is not part of it. */
+   static const uint8_t pSkipAll[] = {'x', 'x', 'x', 'q'};
+   const UsefulBufC SkipAll = {pSkipAll, 3};
+   Substring = UsefulBuf_SkipLeading(SkipAll, 'x');
+   if(Substring.len != 0 || Substring.ptr != pSkipAll + 2) {
+      return "SkipLeading pointer not on last byte";
+   }
+
+   Substring = UsefulBuf_SkipLeading((UsefulBufC){pSkipAll, 1}, 'x');
+   if(Substring.len != 0 || Substring.ptr != pSkipAll) {
+      return "SkipLeading pointer not on only byte";
+   }
+
+   Substring = UsefulBuf_SkipLeading((UsefulBufC){pSkipAll, 0}, 'x');
+   if(Substring.len != 0 || Substring.ptr != pSkipAll) {
+      return "SkipLeading changed empty input";
+   }
+
+   Substring = UsefulBuf_SkipLeading(SkipAll, 'q');
+   if(Substring.len != 3 || Substring.ptr != pSkipAll) {
+      return "SkipLeading skipped a non-matching byte";
+   }
+
    /* 0x00 at start/end not part of Boo; added to avoid compiler warnings */
    const uint8_t pB[] = {0x00, 0x01, 0x02, 0x03, 0x00};
    UsefulBufC Boo;

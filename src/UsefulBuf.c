@@ -177,11 +177,15 @@ size_t UsefulBuf_FindBytes(UsefulBufC BytesToSearch, UsefulBufC BytesToFind)
 UsefulBufC
 UsefulBuf_SkipLeading(UsefulBufC String, uint8_t uByte)
 {
-   for(;String.len; String.len--) {
-      if(*(const uint8_t *)String.ptr != uByte) {
+   while(String.len > 0 && *(const uint8_t *)String.ptr == uByte) {
+      if(String.len == 1) {
+         /* Every byte is uByte. Return empty with the pointer left on
+          * the last byte so it doesn't point past the end of String. */
+         String.len = 0;
          break;
       }
       String.ptr = (const uint8_t *)String.ptr + 1;
+      String.len--;
    }
 
    return String;

@@ -1051,6 +1051,17 @@ struct BigNumEncodeTest BigNumEncodeTestCases[] = {
       {"\x00", 1},
       {"\xC2\x40", 2},
       {"\x00", 1}
+   },
+   {
+      /* The 0x07 is not part of the big number. It checks that the
+       * encoder doesn't read past the end of an all-zero big number,
+       * which the string terminator hides in the cases above. */
+      "all zeros followed by a byte that is not part of the big number",
+      {"\x00\x00\x07", 2},
+      {"\xC2\x41\x00", 3},
+      {"\x00", 1},
+      {"\xC2\x41\x00", 3},
+      {"\x00", 1}
    }
 
 };
